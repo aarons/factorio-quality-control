@@ -2,7 +2,7 @@
 """Isolated Factorio integration runner, adapted from Auto-Loader.
 
 Use ./validate.sh --in-game. Workspaces are retained, including on failure.
-Only base, quality/recycler, the working mod, and the fixture are enabled.
+By default only base, quality/recycler, the working mod, and the fixture are enabled.
 """
 import argparse
 import json
@@ -20,7 +20,8 @@ import zipfile
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tests/factorio"
 PREFIX = "QC_TEST "
-CASES = ("capped_host", "capacity", "late_insert", "earned_reload", "upgrade_sounds")
+CASES = ("capped_host", "capacity", "late_insert", "earned_reload", "upgrade_sounds",
+         "infrastructure", "mixed_pipes", "mixed_belts")
 FAILURES = ("QC_TEST FAIL:", "Error while running", "Error ", "Factorio crashed")
 
 
@@ -93,7 +94,7 @@ def save_checkpoint(command, path, checkpoint, timeout):
             process.stdin.close()
 
 
-def prepare_workspace(root, data):
+def prepare_workspace(root, data, space_age=False):
     info = json.loads((REPO / "info.json").read_text())
     mod = root / "mods" / f"{info['name']}_{info['version']}"
     mod.mkdir(parents=True)
@@ -124,7 +125,7 @@ def prepare_workspace(root, data):
         "author": "Quality Control", "factorio_version": info["factorio_version"],
         "dependencies": [info["name"]],
     }))
-    for name in ("control.lua", "data-final-fixes.lua", "settings-final-fixes.lua"):
+    for name in ("control.lua", "infrastructure.lua", "data-final-fixes.lua", "settings-final-fixes.lua"):
         shutil.copy2(FIXTURES / name, fixture / name)
     enabled = {"base", "quality", info["name"], fixture_name}
     builtins = {json.loads(p.read_text())["name"] for p in data.glob("*/info.json")
@@ -132,6 +133,10 @@ def prepare_workspace(root, data):
     # Quality gained a required recycler dependency in Factorio 2.1.
     if "recycler" in builtins:
         enabled.add("recycler")
+    if space_age:
+        if not {"space-age", "elevated-rails"} <= builtins:
+            raise RuntimeError("--space-age requires Space Age and Elevated Rails data")
+        enabled.update({"space-age", "elevated-rails"})
     (root / "mods/mod-list.json").write_text(json.dumps({"mods": [
         {"name": name, "enabled": name in enabled}
         for name in sorted(builtins | enabled)]}))
@@ -155,6 +160,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--factorio", default=os.environ.get("QC_FACTORIO"))
     parser.add_argument("--data", default=os.environ.get("QC_FACTORIO_DATA"))
+    parser.add_argument("--space-age", action="store_true", help="Include Space Age cargo bays")
     parser.add_argument("--timeout", type=float, default=120, help="Seconds per launch")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
@@ -168,7 +174,7 @@ def main():
 
     root = Path(tempfile.mkdtemp(prefix="quality-control-test-"))
     print(f"Test workspace and logs: {root}", flush=True)
-    prepare_workspace(root, data)
+    prepare_workspace(root, data, space_age=args.space_age)
     command = [str(executable), "--config", str(root / "config.ini"),
                "--mod-directory", str(root / "mods")]
     initial = root / "initial.zip"
@@ -179,7 +185,7 @@ def main():
         "--start-server", str(initial), "--server-settings", str(root / "server.json"),
         "--bind", "127.0.0.1", "--port", "0"], root / "progress.log", checkpoint, args.timeout)
     reload_log = run_bounded(command + [
-        "--benchmark", str(checkpoint), "--benchmark-ticks", "600",
+        "--benchmark", str(checkpoint), "--benchmark-ticks", "1200",
         "--benchmark-runs", "1"], root / "reload.log", args.timeout,
         ["QC_TEST PASS earned_reload", "QC_TEST SUCCESS"])
     combined = first_log + reload_log

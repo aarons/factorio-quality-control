@@ -44,6 +44,18 @@ remote.add_interface("qc-test", {
   guarantee_host_upgrade = function(entity)
     info(entity).chance_to_change = 1000000
   end,
+  prevent_first_upgrade = function(entity)
+    info(entity).chance_to_change = 0
+  end,
+  is_tracked = function(entity)
+    return storage.quality_control_entities[entity.unit_number] ~= nil
+  end,
+  upgrade_count = function(name)
+    return storage.aggregate_notifications.accumulated_changes[name] or 0
+  end,
+  set_limit = function(group, limit)
+    settings.global["upgrade-limit-" .. group] = {value = limit}
+  end,
   set_batch_size = function(size)
     -- Runtime settings may only be changed by their owning mod.
     settings.global["batch-entities-per-tick"] = {value = size}

@@ -72,6 +72,7 @@ Run validation from the repository root:
 ```sh
 ./validate.sh
 ./validate.sh --in-game
+./validate.sh --in-game --space-age
 ```
 
 Ordinary validation runs lint, static checks, the mock-based Lua regressions,
@@ -95,16 +96,17 @@ No desktop, player, clicks, or account credentials are needed.
 missing executable or data directory fails instead of falling back to a different
 installation. `--timeout` is the maximum wall-clock seconds **per launch**.
 
-The runner copies runtime files into a new temporary workspace, enables only
-base, quality (and its recycler dependency when present), Quality Control, and
-a fixture mod, then:
+The runner copies runtime files into a new temporary workspace. By default it
+enables only base, quality (and its recycler dependency when present), Quality
+Control, and a fixture mod. `--space-age` also enables Space Age and Elevated
+Rails to exercise cargo bays attached to a landing pad.
 
 1. Creates a deterministic initial save.
 2. Runs a server bound to `127.0.0.1` on an ephemeral port, with public/LAN
    visibility disabled and a random game password. It advances normal ticks
    without players, earns progression, and saves `qc-earned.zip`.
 3. Waits for a complete, readable checkpoint, stops its server, and reloads the
-   earned save for 600 benchmark ticks. This load must verify earned state and
+   earned save for 1,200 benchmark ticks. This load must verify earned state and
    report all required success markers.
 
 Sandboxed environments must permit the private loopback socket. The runner
@@ -123,6 +125,18 @@ markers, and timeouts fail; the runner terminates its own processes on exit.
 | `late_insert` | An empty capped host keeps receiving visits while its surface progresses. Later insertion keeps the slot bonus, earns nothing from already-observed empty intervals, and begins earning from new work without rebuilding tracking. |
 | `earned_reload` | A checkpoint contains an observed failed-roll bonus and consumed meter bookmarks. Reloading preserves them, pays no historical credits while idle, and resumes progression after production restarts. |
 | `upgrade_sounds` | Registers the vanilla speaker samples and validates all 385 selectable sound paths through the real engine, without requiring connected players. |
+| `infrastructure` | Checks disabled defaults, runtime rescans, new builds, quality caps and replacement tracking. Checks inventories, linked entities, train stop names and pending orders. With Space Age, checks attached cargo bays and the last cargo slot. |
+| `mixed_pipes` | Upgrades a filled pipe and one underground end. Checks fluid segment identity, water recovery at the far end, a fresh transfer and the contents of a separate tank. |
+| `mixed_belts` | Compares alternating and uniform belts and runs a third route through paired undergrounds and a priority splitter. Checks both lanes, delivered item counts and qualities, internal line merging and disabling tracking again. |
+
+Infrastructure tests run after the reload checks because changing upgrade limits
+rebuilds tracking. A single real craft powers the upgrades. The fixture sends
+iron and uncommon copper before and after replacement. It waits for two straight
+nine-tile runs to merge before starting and logs changes to `line_equals` on the
+upgraded run. The uniform run must stay merged. The mixed run must merge again
+by the delivery check, without requiring an exact merge tick. Both lanes must
+deliver each plate on the same tick as the uniform run. These checks do not
+estimate UPS on large saves.
 
 The capacity fixture uses `quality_affects_module_slots` and
 `module_slots_quality_bonus = {normal = 2, uncommon = 0, rare = 2, ...}` on a
@@ -138,7 +152,7 @@ by observing a real failed roll, without relying on an exact RNG sequence.
 Both tick deadlines and process timeouts bound the run.
 
 `hooks.lua` is loaded only into the temporary Quality Control copy. It reads
-tracking state, seeds setup bonuses/chances, sets the runtime batch budget,
+tracking state, seeds setup bonuses/chances, sets runtime limits and batch size,
 and exposes the existing module inspection formatter. It never invokes or replaces the production processing
 loop, engine API objects, RNG, or `on_load` handler. No test interface is shipped
 in the mod; `package.sh` already excludes `tests/`.

@@ -97,7 +97,8 @@ def test_bounded_launch_timeout_reaps_process(tmp_path, monkeypatch):
     assert processes and all(process.poll() is not None for process in processes)
 
 
-def test_instrumentation_and_configuration_stay_in_workspace(tmp_path):
+@pytest.mark.parametrize("space_age", [False, True])
+def test_instrumentation_and_configuration_stay_in_workspace(tmp_path, space_age):
     data = tmp_path / "data"
     for name in ("base", "quality", "recycler", "space-age", "elevated-rails"):
         (data / name).mkdir(parents=True)
@@ -106,7 +107,7 @@ def test_instrumentation_and_configuration_stay_in_workspace(tmp_path):
     original = {path: path.read_bytes() for path in (
         runner.REPO / "control.lua", runner.REPO / "scripts/notifications.lua")}
     root = tmp_path / "isolated"
-    runner.prepare_workspace(root, data)
+    runner.prepare_workspace(root, data, space_age=space_age)
     info = json.loads((runner.REPO / "info.json").read_text())
     mod = root / "mods" / f"{info['name']}_{info['version']}"
     assert (mod / "qc_test_hooks.lua").is_file()
@@ -115,7 +116,7 @@ def test_instrumentation_and_configuration_stay_in_workspace(tmp_path):
     assert all(path.read_bytes() == content for path, content in original.items())
     mods = {entry["name"]: entry["enabled"] for entry in json.loads((root / "mods/mod-list.json").read_text())["mods"]}
     assert mods["quality"] and mods["recycler"]
-    assert not mods["space-age"] and not mods["elevated-rails"]
+    assert mods["space-age"] == mods["elevated-rails"] == space_age
     server = json.loads((root / "server.json").read_text())
     assert server["visibility"] == {"public": False, "lan": False}
     assert not server["auto_pause"] and not server["non_blocking_saving"]

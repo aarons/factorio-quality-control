@@ -281,6 +281,17 @@ local function update_module_quality(entity)
   end
 end
 
+-- Factorio applies the same target to both ends. Respect the far end's
+-- existing orders and never replace it with a lower quality.
+local function can_replace_partner(partner, target_quality)
+  if partner.force ~= game.forces.player or partner.to_be_deconstructed() or partner.to_be_upgraded() then
+    return false
+  end
+  if exclusions.should_exclude_entity(partner) then return false end
+  if partner.quality.name == target_quality then return true end
+  return partner.quality.level < prototypes.quality[target_quality].level and can_upgrade_entity(partner)
+end
+
 local function attempt_upgrade_normal(entity, upgrade_credit)
   local unit_number = entity.unit_number
   local entity_name = entity.name
@@ -290,7 +301,7 @@ local function attempt_upgrade_normal(entity, upgrade_credit)
 
   -- Select target quality using probability-weighted bucket system
   local target_quality = quality_selector.get_next_quality(entity_quality)
-  if not target_quality then return false end -- No upgrade path (terminal or sticky hidden)
+  if not target_quality then return nil end -- No upgrade path (terminal or sticky hidden)
 
   -- determine the chance that an upgrade will succeed
   -- if 1% base rate chance to change x 3 credits => 3% to change
@@ -299,8 +310,12 @@ local function attempt_upgrade_normal(entity, upgrade_credit)
 
   if math.random() >= chance_to_change then -- we failed the upgrade attempt
     entity_info.chance_to_change = entity_info.chance_to_change + (base_percentage_chance * (accumulation_percentage / 100) * upgrade_credit)
-    return false
+    return nil
   end
+
+  local partner = entity.type == "underground-belt" and entity.underground_belt_neighbour
+  if partner and not can_replace_partner(partner, target_quality) then return nil end
+  local partner_changes_quality = partner and partner.quality.name ~= target_quality
 
   -- capture lamp settings and accumulator energy, to transfer to the new entity
   local old_entity_energy = entity.energy
@@ -316,7 +331,7 @@ local function attempt_upgrade_normal(entity, upgrade_credit)
 
   -- A failed host upgrade must not stop discovery of its independent modules.
   if not marked_for_upgrade and entity_info.module_failure_bonuses then
-    return false
+    return nil
   end
 
   -- whether mark for upgrade succeeds or fails, we should remove the old entity from tracking
@@ -324,52 +339,59 @@ local function attempt_upgrade_normal(entity, upgrade_credit)
   -- if it succeeded, then we are about to replace the entity with the new upgrade
   core.remove_entity_info(unit_number)
   if not marked_for_upgrade then
-    return false
+    return nil
   end
 
   -- another mod's event handler may have destroyed/replaced the entity
   if not entity.valid then
-    return false
+    return nil
   end
   local old_send_to_orbit_automatically = nil
   if entity.type == "rocket-silo" then
     old_send_to_orbit_automatically = entity.send_to_orbit_automatically
   end
 
-  -- apply_upgrade can return up to two entities
-  -- not sure when we would get multiple entities back, but in this case we just need to
-  -- handle modules and stored energy
-  local new_entity_1, _ = entity.apply_upgrade()
-  if new_entity_1 then
-    -- successfully upgraded into at least 1 entity
-    new_entity_1.energy = old_entity_energy
+  -- The normal destroy/build events also update tracking for the other end.
+  local replacement, new_partner = entity.apply_upgrade()
+  if replacement and not replacement.valid then return nil end
+  if replacement then
+    replacement.energy = old_entity_energy
     if old_always_on ~= nil then
-      new_entity_1.always_on = old_always_on
+      replacement.always_on = old_always_on
     end
     if old_send_to_orbit_automatically ~= nil then
-      new_entity_1.send_to_orbit_automatically = old_send_to_orbit_automatically
+      replacement.send_to_orbit_automatically = old_send_to_orbit_automatically
     end
-    core.get_entity_info(new_entity_1, entity_info)
+    core.get_entity_info(replacement, entity_info)
     -- Build callbacks append the replacement. Put it back in the old host's
     -- position so frequent upgrades cannot keep revisiting the queue's tail
     -- while starving the hosts in between.
-    local replacement_index = entity_list_index[new_entity_1.unit_number]
+    local replacement_index = entity_list_index[replacement.unit_number]
     if replacement_index and queue_index <= #entity_list then
       local displaced_id = entity_list[queue_index]
-      entity_list[queue_index] = new_entity_1.unit_number
+      entity_list[queue_index] = replacement.unit_number
       entity_list[replacement_index] = displaced_id
-      entity_list_index[new_entity_1.unit_number] = queue_index
+      entity_list_index[replacement.unit_number] = queue_index
       entity_list_index[displaced_id] = replacement_index
     end
-    update_module_quality(new_entity_1)
-    notifications.show_entity_quality_alert(new_entity_1, target_quality)
+    update_module_quality(replacement)
+    notifications.show_entity_quality_alert(replacement, target_quality)
+    if new_partner and new_partner.valid and partner_changes_quality then
+      notifications.show_entity_quality_alert(new_partner, target_quality)
+      return replacement, new_partner
+    end
   elseif entity.valid and entity_info.module_failure_bonuses then
     core.get_entity_info(entity, entity_info)
   end
 
-  return new_entity_1 ~= nil, new_entity_1
+  return replacement
 end
 
+local function record_upgrade(entity, entities_upgraded, visited)
+  local name = entity.name
+  entities_upgraded[name] = (entities_upgraded[name] or 0) + 1
+  visited[entity.unit_number] = true
+end
 
 -- Re-attaches an entity that a script moved to another surface. True clones
 -- register separately with fresh state; moves rebase the existing bookmarks.
@@ -517,12 +539,9 @@ function core.batch_process_entities()
     end
 
     if not suspended and can_still_upgrade and result.credits_earned > 0 then
-      local entity_name = entity.name
-      local entity_upgraded, replacement = attempt_upgrade_normal(entity, result.credits_earned)
-      if entity_upgraded then
-        entities_upgraded[entity_name] = (entities_upgraded[entity_name] or 0) + 1
-        visited[replacement.unit_number] = true
-      end
+      local replacement, partner = attempt_upgrade_normal(entity, result.credits_earned)
+      if replacement then record_upgrade(replacement, entities_upgraded, visited) end
+      if partner then record_upgrade(partner, entities_upgraded, visited) end
     end
 
     -- Removal swaps the last entry into this position. Visit that entry next;

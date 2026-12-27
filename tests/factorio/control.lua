@@ -1,6 +1,7 @@
 -- Real entities, inventories, replacement events, ticks, and serialization.
 -- Hooks inspect bookkeeping and seed existing bonuses; all work and payouts
 -- go through Quality Control's unmodified event handlers.
+local infrastructure = require("infrastructure")
 local loaded_checkpoint = false
 local BONUS = {11, 22, 33, 44}
 
@@ -261,14 +262,22 @@ local function earned_reload()
       near(state.bonuses[1], 0, "earned_reload: successful upgrade did not reset bonus")
     end
     pass("earned_reload")
-    storage.phase = "done"
-    log("QC_TEST SUCCESS")
+    -- Changing map settings rebuilds tracking. Finish the reload checks first.
+    storage.phase = "infrastructure"
+    infrastructure.start(surface("infrastructure"))
   end
   check(elapsed < 500, "earned_reload: progression did not resume within tick limit")
 end
 
 script.on_event(defines.events.on_tick, function()
   if storage.phase == "done" then return end
+  if storage.phase == "infrastructure" then
+    if infrastructure.tick(producer, pass) then
+      storage.phase = "done"
+      log("QC_TEST SUCCESS")
+    end
+    return
+  end
   if not storage.passed.upgrade_sounds then
     check(remote.call("qc-test", "validate_upgrade_sounds") == 385, "upgrade_sounds: incomplete sound catalog")
     pass("upgrade_sounds")

@@ -28,6 +28,7 @@ local entity_to_setting_map = {
   ["solar-panel"] = "upgrade-limit-solar-panels",
   ["accumulator"] = "upgrade-limit-accumulators",
   ["generator"] = "upgrade-limit-generators",
+  ["burner-generator"] = "upgrade-limit-burner-generators",
   ["reactor"] = "upgrade-limit-reactors",
   ["fusion-reactor"] = "upgrade-limit-reactors",
   ["fusion-generator"] = "upgrade-limit-generators",
@@ -35,6 +36,27 @@ local entity_to_setting_map = {
   ["heat-pipe"] = "upgrade-limit-heat-pipes",
   ["power-switch"] = "upgrade-limit-power-switches",
   ["lightning-attractor"] = "upgrade-limit-lightning-rods",
+
+  -- Transport and storage
+  ["transport-belt"] = "upgrade-limit-belts",
+  ["underground-belt"] = "upgrade-limit-belts",
+  ["splitter"] = "upgrade-limit-belts",
+  ["lane-splitter"] = "upgrade-limit-belts",
+  ["loader"] = "upgrade-limit-belts",
+  ["loader-1x1"] = "upgrade-limit-belts",
+  ["linked-belt"] = "upgrade-limit-belts",
+  ["pipe"] = "upgrade-limit-pipes",
+  ["pipe-to-ground"] = "upgrade-limit-pipes",
+  ["valve"] = "upgrade-limit-pipes",
+  ["storage-tank"] = "upgrade-limit-storage-tanks",
+  ["container"] = "upgrade-limit-containers",
+  ["logistic-container"] = "upgrade-limit-containers",
+  ["linked-container"] = "upgrade-limit-containers",
+  ["cargo-landing-pad"] = "upgrade-limit-cargo",
+  ["cargo-bay"] = "upgrade-limit-cargo",
+  ["train-stop"] = "upgrade-limit-train-stops-and-signals",
+  ["rail-signal"] = "upgrade-limit-train-stops-and-signals",
+  ["rail-chain-signal"] = "upgrade-limit-train-stops-and-signals",
 
   -- Defense entities
   ["turret"] = "upgrade-limit-turrets",
@@ -54,6 +76,8 @@ local entity_to_setting_map = {
   ["arithmetic-combinator"] = "upgrade-limit-combinators-and-speakers",
   ["decider-combinator"] = "upgrade-limit-combinators-and-speakers",
   ["constant-combinator"] = "upgrade-limit-combinators-and-speakers",
+  ["selector-combinator"] = "upgrade-limit-displays-and-selectors",
+  ["display-panel"] = "upgrade-limit-displays-and-selectors",
   ["programmable-speaker"] = "upgrade-limit-combinators-and-speakers",
   ["lab"] = "upgrade-limit-labs",
   ["roboport"] = "upgrade-limit-roboports",
@@ -84,9 +108,13 @@ local custom_level_setting_for_value = {
   ["custom-c"] = "custom-upgrade-limit-c"
 }
 
-local custom_upgrade_limit_settings = {}
+-- Runtime changes also apply to groups introduced after the startup setting migration.
+local upgrade_limit_settings = {}
+for _, setting_name in pairs(entity_to_setting_map) do
+  upgrade_limit_settings[setting_name] = true
+end
 for _, setting_name in pairs(custom_level_setting_for_value) do
-  custom_upgrade_limit_settings[setting_name] = true
+  upgrade_limit_settings[setting_name] = true
 end
 
 --- Resolves an upgrade limit setting to its numeric quality level.
@@ -422,7 +450,7 @@ local function register_event_handlers()
     if event.setting == "batch-ticks-between-processing" then
       storage.ticks_between_batches = settings.global["batch-ticks-between-processing"].value
       register_main_loop()
-    elseif limit_setting_migration_map[event.setting] or custom_upgrade_limit_settings[event.setting] then
+    elseif upgrade_limit_settings[event.setting] then
       -- An upgrade limit (or a custom upgrade limit it may reference) changed;
       -- rebuild tracked entities and config
       reinitialize_quality_control_storage()

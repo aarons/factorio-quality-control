@@ -99,9 +99,13 @@ Some modded entities don't do well with quality changes. This mod is generally s
 
 In general, this mod avoids altering hidden or indestructible entities in the game.
 
-**Unsupported Entity Types**
+**Optional infrastructure upgrades**
 
-There are a few entity types that are not supported: belts, pipes, rails, and storage containers.
+Belts, pipes, storage tanks, chests, cargo landing pads and bays, train stops and signals, display panels, selector combinators and burner generators start disabled. In Mod settings → Map, raise a group's upgrade limit above Common to try it. Factorio upgrades both ends of a connected underground belt together.
+
+Mixed-quality belts and pipes haven't been tested on large bases. Tracking all those segments can increase the time between checks. Feedback is welcome!
+
+Tiles, flooring, rail track and land mines are excluded.
 
 ## Localization
 ---

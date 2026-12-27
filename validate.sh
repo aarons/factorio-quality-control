@@ -101,6 +101,7 @@ show_usage() {
     echo "Options:"
     echo "  -h, --help         Show this help message"
     echo "  --in-game          Also run isolated Factorio integration tests"
+    echo "  --space-age        Enable Space Age for the in-game tests, including cargo bays"
     echo "  --factorio PATH    Factorio executable (or QC_FACTORIO)"
     echo "  --data PATH        Factorio data directory (or QC_FACTORIO_DATA)"
     echo "  --timeout SECONDS  Maximum time per Factorio launch (default: 120)"
@@ -119,6 +120,10 @@ main() {
         case $1 in
             --in-game)
                 in_game=true
+                shift
+                ;;
+            --space-age)
+                engine_args+=("$1")
                 shift
                 ;;
             --factorio|--data|--timeout)

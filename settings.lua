@@ -258,9 +258,14 @@ local upgrade_limit_settings = {
     {name = "upgrade-limit-assembly-machines", default = "unlimited", order = "d-02"},
     {name = "upgrade-limit-asteroid-collectors", default = "legendary", order = "d-03"},
     {name = "upgrade-limit-beacons", default = "unlimited", order = "d-04"},
+    {name = "upgrade-limit-belts", default = "common", order = "d-04a"},
     {name = "upgrade-limit-boilers", default = "unlimited", order = "d-05"},
+    {name = "upgrade-limit-burner-generators", default = "common", order = "d-05a"},
+    {name = "upgrade-limit-cargo", default = "common", order = "d-05b"},
     {name = "upgrade-limit-combinators-and-speakers", default = "common", order = "d-06"},
+    {name = "upgrade-limit-containers", default = "common", order = "d-06a"},
     {name = "upgrade-limit-defense-walls-and-gates", default = "unlimited", order = "d-07"},
+    {name = "upgrade-limit-displays-and-selectors", default = "common", order = "d-07a"},
     {name = "upgrade-limit-furnaces", default = "unlimited", order = "d-08"},
     {name = "upgrade-limit-generators", default = "unlimited", order = "d-09"},
     {name = "upgrade-limit-heat-pipes", default = "common", order = "d-10"},
@@ -269,6 +274,7 @@ local upgrade_limit_settings = {
     {name = "upgrade-limit-lamps", default = "common", order = "d-13"},
     {name = "upgrade-limit-lightning-rods", default = "legendary", order = "d-14"},
     {name = "upgrade-limit-mining-drills", default = "unlimited", order = "d-15"},
+    {name = "upgrade-limit-pipes", default = "common", order = "d-15a"},
     {name = "upgrade-limit-poles", default = "common", order = "d-16"},
     {name = "upgrade-limit-power-switches", default = "common", order = "d-17"},
     {name = "upgrade-limit-pumps", default = "unlimited", order = "d-18"},
@@ -277,7 +283,9 @@ local upgrade_limit_settings = {
     {name = "upgrade-limit-rocket-silos", default = "unlimited", order = "d-20a"},
     {name = "upgrade-limit-roboports", default = "unlimited", order = "d-21"},
     {name = "upgrade-limit-solar-panels", default = "unlimited", order = "d-22"},
+    {name = "upgrade-limit-storage-tanks", default = "common", order = "d-22a"},
     {name = "upgrade-limit-thrusters", default = "legendary", order = "d-23"},
+    {name = "upgrade-limit-train-stops-and-signals", default = "common", order = "d-23a"},
     {name = "upgrade-limit-turrets", default = "unlimited", order = "d-24"}
 }
 

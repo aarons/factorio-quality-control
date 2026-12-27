@@ -32,6 +32,23 @@ The mod tracks two categories of entities with different quality management appr
 
 Secondary entities advance via a per-surface progression meter: each surface keeps a running total of the upgrade credits the average primary entity there has earned, and every secondary entity earns whatever the meter added since its last visit. This keeps infrastructure upgrading at the same pace as the production machines around it, no matter how many secondary entities exist. See the Technical Details section below for how the meter works.
 
+### Optional infrastructure upgrades
+
+In **Mod settings → Map**, raise a group's upgrade limit above **Common** to enable it. The following groups start disabled and use the same secondary progression as inserters.
+
+- Belts, including underground belts, splitters, linked belts and loaders
+- Pipes, including underground pipes and valves
+- Storage tanks
+- Regular, logistic and linked chests
+- Cargo landing pads, cargo bays and unloading bays
+- Train stops and signals
+- Display panels and selector combinators
+- Burner generators added by mods
+
+Factorio upgrades connected underground belts as a pair. Quality Control skips an attempt if it would downgrade the other end or override a pending order. Tiles, flooring, rail track and land mines stay outside the upgrade system.
+
+Enabling belts or pipes can add many entities to the processing queue. In a small Factorio 2.1.17 test, items crossed mixed-quality belts and the straight belt merged back into one internal transport line per lane after replacement. Mixed-quality pipes shared one fluid segment. Large-base performance is untested. Feedback is welcome, especially with before-and-after UPS measurements.
+
 ### Manufacturing Hours
 
 The core metric for quality progression:
