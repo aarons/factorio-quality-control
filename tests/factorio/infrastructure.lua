@@ -1,4 +1,5 @@
 -- Run after the earned-state checks. Each setting change causes a real rescan.
+local entity_settings = require("entity_settings")
 local infrastructure = {}
 local east = defines.direction.east
 local west = defines.direction.west
@@ -121,13 +122,9 @@ function infrastructure.start(surface)
   for _, entity in ipairs({chest, logistic, linked, pad}) do
     check(entity.insert{name = "copper-plate", count = 17, quality = "rare"} == 17, "fill " .. entity.name)
   end
-  local station = target("train-stop", -15, 7)
-  station.backer_name = "QC Station"
-  layout.station_position = station.position
+  local station, panel = entity_settings.setup(build, target, pad)
   target("rail-signal", -12.5, 6.5)
   target("rail-chain-signal", -10.5, 6.5)
-  target("selector-combinator", -6.5, 6)
-  local panel = target("display-panel", -4.5, 6.5)
   local generator = target("burner-generator", -18, 0)
   layout.mine = build("land-mine", 7.5, 8.5)
   layout.track = build("straight-rail", -21, -3)
@@ -181,6 +178,7 @@ local function start_work(producer)
   remote.call("qc-test", "guarantee_host_upgrade", layout.pending)
   remote.call("qc-test", "guarantee_host_upgrade", layout.ordered_input)
   send_items()
+  entity_settings.verify(at, "before")
   layout.producer = producer(layout.surface)
   layout.started = game.tick
 end
@@ -191,6 +189,12 @@ local function verify_matched_pair(y, quality)
   check(input.underground_belt_neighbour == output, "mixed undergrounds disconnected")
   check(input.quality.name == quality and output.quality.name == quality, "both ends should be " .. quality)
   check(not tracked(input) and not tracked(output), "capped undergrounds still tracked")
+end
+
+local function verify_bays(pad)
+  check(at("cargo-bay", 10, 4).cargo_bay_connection_owner == pad, "cargo bay disconnected")
+  check(at("landing-pad-unloading-bay", 16, -2).cargo_bay_connection_owner == pad, "unloading bay disconnected")
+  check(pad.get_item_count("iron-plate") == 80, "lost cargo bay contents")
 end
 
 local function verify_upgrades()
@@ -219,13 +223,9 @@ local function verify_upgrades()
     "aggregate alerts must count each upgraded end once")
   check(at("splitter", 7.5, -6).splitter_output_priority == "left", "splitter priority lost")
   check(at("linked-belt", -18.5, -9.5).linked_belt_neighbour == at("linked-belt", -15.5, -9.5), "belt link lost")
-  check(at("train-stop", layout.station_position.x, layout.station_position.y).backer_name == "QC Station", "station name lost")
   check(at("linked-chest", 4.5, 6.5).link_id == 51, "chest link lost")
   if script.active_mods["space-age"] then
-    local pad = at("cargo-landing-pad", 16, 4)
-    check(at("cargo-bay", 10, 4).cargo_bay_connection_owner == pad, "cargo bay disconnected")
-    check(at("landing-pad-unloading-bay", 16, -2).cargo_bay_connection_owner == pad, "unloading bay disconnected")
-    check(pad.get_item_count("iron-plate") == 80, "lost cargo bay contents")
+    verify_bays(at("cargo-landing-pad", 16, 4))
   end
   for _, entity in ipairs({at("steel-chest", 0.5, 6.5), at("storage-chest", 2.5, 6.5),
       at("linked-chest", 4.5, 6.5), at("cargo-landing-pad", 16, 4)}) do
@@ -268,8 +268,36 @@ local function compare_arrivals(layout, elapsed)
   end
 end
 
+-- Use another craft after the belt checks so the same pad can be tested in
+-- both read-contents and set-requests modes. Leave the attached bays in place.
+local function circuit_requests_tick(layout, pass)
+  local elapsed = game.tick - layout.request_start
+  if elapsed == 1 then
+    layout.request_pad = at("cargo-landing-pad", 16, 4)
+    remote.call("qc-test", "guarantee_host_upgrade", layout.request_pad)
+    remote.call("qc-test", "prevent_first_upgrade", at("cargo-bay", 10, 4))
+    remote.call("qc-test", "prevent_first_upgrade", at("landing-pad-unloading-bay", 16, -2))
+    layout.producer.disabled_by_script = false
+  elseif not layout.producer.disabled_by_script and layout.producer.products_finished >= 2 then
+    layout.producer.disabled_by_script = true
+  end
+  if elapsed <= 60 then entity_settings.verify_circuit_requests(at, elapsed, 58) end
+  if elapsed == 60 then
+    local pad = at("cargo-landing-pad", 16, 4)
+    check(not layout.request_pad.valid and pad.quality.name == "rare", "pad not upgraded with circuit requests")
+    verify_bays(pad)
+    check(pad.get_item_count{name = "copper-plate", quality = "rare"} == 22, "lost cargo during second upgrade")
+    entity_settings.change_request(at)
+  elseif elapsed == 90 then
+    entity_settings.verify_circuit_requests(at, elapsed, 96)
+    pass("circuit_requests")
+    return true
+  end
+end
+
 function infrastructure.tick(producer, pass)
   local layout = storage.layout
+  if layout.request_start then return circuit_requests_tick(layout, pass) end
   if layout.step <= #layout.groups then
     if layout.step > 0 then
       local previous = layout.groups[layout.step]
@@ -298,6 +326,7 @@ function infrastructure.tick(producer, pass)
     layout.producer.disabled_by_script = true
   end
   local elapsed = game.tick - layout.started
+  if elapsed <= 60 then entity_settings.check_circuits(at, elapsed) end
   compare_arrivals(layout, elapsed)
   check(joined(layout.uniform, layout.uniform_finish), "uniform transport lines split")
   local mixed = joined(layout.start, layout.finish)
@@ -309,16 +338,25 @@ function infrastructure.tick(producer, pass)
     check(layout.producer.products_finished == 1, "expected one craft")
     verify_upgrades()
     pass("infrastructure")
+    entity_settings.verify(at, "after")
+    pass("entity_settings")
+    entity_settings.change_inputs(at)
     verify_pipes()
     pass("mixed_pipes")
     send_items()
+  elseif elapsed == 90 then
+    entity_settings.verify(at, "changed")
+    pass("circuit_connections")
+    if script.active_mods["space-age"] then entity_settings.enable_circuit_requests(at) end
   elseif elapsed == 410 then
     verify_belts()
     remote.call("qc-test", "set_limit", "belts", "common")
   elseif elapsed == 411 then
     check(not tracked(layout.start) and tracked(layout.inlet), "turning belts off affected tracking")
     pass("mixed_belts")
-    return true
+    if not script.active_mods["space-age"] then return true end
+    remote.call("qc-test", "set_limit", "cargo", "rare")
+    layout.request_start = game.tick
   end
 end
 

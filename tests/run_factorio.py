@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tests/factorio"
 PREFIX = "QC_TEST "
 CASES = ("capped_host", "capacity", "late_insert", "earned_reload", "upgrade_sounds",
-         "infrastructure", "mixed_pipes", "mixed_belts")
+         "infrastructure", "entity_settings", "circuit_connections", "mixed_pipes", "mixed_belts")
 FAILURES = ("QC_TEST FAIL:", "Error while running", "Error ", "Factorio crashed")
 
 
@@ -125,7 +125,8 @@ def prepare_workspace(root, data, space_age=False):
         "author": "Quality Control", "factorio_version": info["factorio_version"],
         "dependencies": [info["name"]],
     }))
-    for name in ("control.lua", "infrastructure.lua", "data-final-fixes.lua", "settings-final-fixes.lua"):
+    for name in ("control.lua", "infrastructure.lua", "entity_settings.lua",
+                 "data-final-fixes.lua", "settings-final-fixes.lua"):
         shutil.copy2(FIXTURES / name, fixture / name)
     enabled = {"base", "quality", info["name"], fixture_name}
     builtins = {json.loads(p.read_text())["name"] for p in data.glob("*/info.json")
@@ -160,7 +161,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--factorio", default=os.environ.get("QC_FACTORIO"))
     parser.add_argument("--data", default=os.environ.get("QC_FACTORIO_DATA"))
-    parser.add_argument("--space-age", action="store_true", help="Include Space Age cargo bays")
+    parser.add_argument("--space-age", action="store_true", help="Include cargo bays and landing pad logistics")
     parser.add_argument("--timeout", type=float, default=120, help="Seconds per launch")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
@@ -189,7 +190,8 @@ def main():
         "--benchmark-runs", "1"], root / "reload.log", args.timeout,
         ["QC_TEST PASS earned_reload", "QC_TEST SUCCESS"])
     combined = first_log + reload_log
-    for case in CASES:
+    required_cases = CASES + ("circuit_requests",) if args.space_age else CASES
+    for case in required_cases:
         if f"QC_TEST PASS {case}" not in combined:
             raise RuntimeError(f"Missing passing case {case}; inspect {root}")
     print("\n".join(line for line in combined.splitlines() if PREFIX in line))
