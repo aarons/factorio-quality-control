@@ -1,4 +1,20 @@
 ---------------------------------------------------------------------------------------------------
+Version: 2.6.0
+Date: 27. 12. 2026
+  Features:
+    - Added optional quality upgrades for belts, underground belts, splitters, loaders, pipes,
+      underground pipes, valves, storage tanks, chests, cargo landing pads and bays, train stops
+      and signals, display panels, selector combinators and burner generators.
+    - All eight new groups start disabled. To enable a group, raise its upgrade limit above
+      Common in the Map tab of Mod settings. These entities earn progress from production
+      on the same surface.
+    - Either end of a connected underground belt can trigger an upgrade. Both ends take the
+      higher of the rolled quality and the other end's current quality. This lets one end
+      catch up to a partner already above the configured limit.
+  Performance:
+    - Tracking belts and pipes can increase the time between checks. Mixed-quality segments
+      haven't been tested on large bases. Feedback is welcome!
+---------------------------------------------------------------------------------------------------
 Version: 2.5.1
 Date: 31. 10. 2026
   Balancing:
