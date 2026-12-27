@@ -125,7 +125,7 @@ markers, and timeouts fail; the runner terminates its own processes on exit.
 | `late_insert` | An empty capped host keeps receiving visits while its surface progresses. Later insertion keeps the slot bonus, earns nothing from already-observed empty intervals, and begins earning from new work without rebuilding tracking. |
 | `earned_reload` | A checkpoint contains an observed failed-roll bonus and consumed meter bookmarks. Reloading preserves them, pays no historical credits while idle, and resumes progression after production restarts. |
 | `upgrade_sounds` | Registers the vanilla speaker samples and validates all 385 selectable sound paths through the real engine, without requiring connected players. |
-| `infrastructure` | Checks disabled defaults, runtime rescans, new builds, quality caps and replacement tracking. Checks inventories, linked entities, train stop names and pending orders. With Space Age, checks attached cargo bays and the last cargo slot. |
+| `infrastructure` | Checks disabled defaults, runtime rescans, new builds, quality caps and replacement tracking. Checks underground belt catch-up from either end, alert counts, inventories, linked entities, train stop names and pending orders. With Space Age, checks attached cargo bays and the last cargo slot. |
 | `mixed_pipes` | Upgrades a filled pipe and one underground end. Checks fluid segment identity, water recovery at the far end, a fresh transfer and the contents of a separate tank. |
 | `mixed_belts` | Compares alternating and uniform belts and runs a third route through paired undergrounds and a priority splitter. Checks both lanes, delivered item counts and qualities, internal line merging and disabling tracking again. |
 

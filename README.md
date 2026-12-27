@@ -45,7 +45,7 @@ In **Mod settings → Map**, raise a group's upgrade limit above **Common** to e
 - Display panels and selector combinators
 - Burner generators added by mods
 
-Factorio upgrades connected underground belts as a pair. Quality Control skips an attempt if it would downgrade the other end or override a pending order. Tiles, flooring, rail track and land mines stay outside the upgrade system.
+Either end of an underground belt can trigger an upgrade. Factorio upgrades both ends to the higher of the rolled quality and the other end's current quality. This lets a lower-quality end catch up even when its partner is already above the belt limit. Pending player orders take priority. Tiles, flooring, rail track and land mines stay outside the upgrade system.
 
 Enabling belts or pipes can add many entities to the processing queue. In a small Factorio 2.1.17 test, items crossed mixed-quality belts and the straight belt merged back into one internal transport line per lane after replacement. Mixed-quality pipes shared one fluid segment. Large-base performance is untested. Feedback is welcome, especially with before-and-after UPS measurements.
 

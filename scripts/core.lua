@@ -281,15 +281,18 @@ local function update_module_quality(entity)
   end
 end
 
--- Factorio applies the same target to both ends. Respect the far end's
--- existing orders and never replace it with a lower quality.
-local function can_replace_partner(partner, target_quality)
+-- Factorio applies one target to both ends. A lower roll can still catch
+-- up to a partner that has already reached or exceeded the belt limit.
+local function paired_belt_target(partner, rolled_quality)
   if partner.force ~= game.forces.player or partner.to_be_deconstructed() or partner.to_be_upgraded() then
-    return false
+    return nil
   end
-  if exclusions.should_exclude_entity(partner) then return false end
-  if partner.quality.name == target_quality then return true end
-  return partner.quality.level < prototypes.quality[target_quality].level and can_upgrade_entity(partner)
+  if exclusions.should_exclude_entity(partner) then return nil end
+
+  local current = partner.quality
+  if current.level >= prototypes.quality[rolled_quality].level then return current.name end
+  if can_upgrade_entity(partner) then return rolled_quality end
+  return nil
 end
 
 local function attempt_upgrade_normal(entity, upgrade_credit)
@@ -314,7 +317,10 @@ local function attempt_upgrade_normal(entity, upgrade_credit)
   end
 
   local partner = entity.type == "underground-belt" and entity.underground_belt_neighbour
-  if partner and not can_replace_partner(partner, target_quality) then return nil end
+  if partner then
+    target_quality = paired_belt_target(partner, target_quality)
+    if not target_quality then return nil end
+  end
   local partner_changes_quality = partner and partner.quality.name ~= target_quality
 
   -- capture lamp settings and accumulator energy, to transfer to the new entity

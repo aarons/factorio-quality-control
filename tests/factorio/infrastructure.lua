@@ -62,8 +62,12 @@ local function belts()
   target("splitter", 7.5, -6, east).splitter_output_priority = "left"
   layout.exit = unchanged("transport-belt", 8.5, -6.5, east)
 
-  layout.low = build("underground-belt", -8.5, -9.5, east, "input")
-  layout.high = build("underground-belt", -4.5, -9.5, east, "output", "rare")
+  -- With skips disabled a normal end can only roll uncommon. It must still
+  -- catch up to a partner at or above the rare cap, in either direction.
+  layout.low_input = build("underground-belt", -8.5, -9.5, east, "input")
+  build("underground-belt", -4.5, -9.5, east, "output", "rare")
+  build("underground-belt", -8.5, 3.5, east, "input", "legendary")
+  layout.low_output = build("underground-belt", -4.5, 3.5, east, "output")
   layout.pending = build("underground-belt", -8.5, -6.5, east, "input")
   layout.removal = build("underground-belt", -4.5, -6.5, east, "output")
   check(layout.pending.underground_belt_neighbour == layout.removal, "pending pair disconnected")
@@ -172,12 +176,21 @@ local function start_work(producer)
   for _, entity in ipairs(layout.controls) do
     remote.call("qc-test", "prevent_first_upgrade", entity)
   end
-  remote.call("qc-test", "guarantee_host_upgrade", layout.low)
+  remote.call("qc-test", "guarantee_host_upgrade", layout.low_input)
+  remote.call("qc-test", "guarantee_host_upgrade", layout.low_output)
   remote.call("qc-test", "guarantee_host_upgrade", layout.pending)
   remote.call("qc-test", "guarantee_host_upgrade", layout.ordered_input)
   send_items()
   layout.producer = producer(layout.surface)
   layout.started = game.tick
+end
+
+local function verify_matched_pair(y, quality)
+  local input = at("underground-belt", -8.5, y)
+  local output = at("underground-belt", -4.5, y)
+  check(input.underground_belt_neighbour == output, "mixed undergrounds disconnected")
+  check(input.quality.name == quality and output.quality.name == quality, "both ends should be " .. quality)
+  check(not tracked(input) and not tracked(output), "capped undergrounds still tracked")
 end
 
 local function verify_upgrades()
@@ -192,15 +205,16 @@ local function verify_upgrades()
   for _, entity in ipairs(layout.controls) do
     check(entity.valid and entity.quality.name == "normal", "expected a normal segment")
   end
-  check(layout.low.valid and layout.high.valid and layout.low.underground_belt_neighbour == layout.high,
-    "higher-quality exit replaced")
+  verify_matched_pair(-9.5, "rare")
+  verify_matched_pair(3.5, "legendary")
   check(layout.removal.valid and layout.removal.to_be_deconstructed(), "lost pending deconstruction")
   check(layout.ordered_input.valid and layout.ordered_exit.valid and layout.ordered_exit.to_be_upgraded(),
     "lost pending upgrade")
   check(at("underground-belt", 1.5, -6.5).underground_belt_neighbour == at("underground-belt", 5.5, -6.5),
     "upgraded undergrounds disconnected")
-  -- Marking an exit for removal can leave the entrance free to upgrade alone.
-  local expected_ends = layout.pending.valid and 2 or 3
+  -- Two ends of the normal pair, one per mixed pair, and possibly the
+  -- unpaired entrance if the marked exit disconnected.
+  local expected_ends = layout.pending.valid and 4 or 5
   check(remote.call("qc-test", "upgrade_count", "underground-belt") == expected_ends,
     "aggregate alerts must count each upgraded end once")
   check(at("splitter", 7.5, -6).splitter_output_priority == "left", "splitter priority lost")
