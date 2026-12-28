@@ -160,10 +160,12 @@ local function capacity()
       -- With two live slots the host costs three, leaving budget to visit the
       -- sentinel. Charging four remembered slots would stop before it.
       case.expected_index = state.batch_index + 2
+      if case.expected_index > #state.queue then case.expected_index = 1 end
+      case.budget_tick = state.next_batch_tick
       remote.call("qc-test", "set_batch_size", 4)
       case.stage = "budget"
     end
-  elseif case.stage == "budget" then
+  elseif case.stage == "budget" and game.tick > case.budget_tick then
     local state = check_capacity(entity, 2)
     check(state.batch_index == case.expected_index, "capacity: dormant slots charged to batch budget")
     remote.call("qc-test", "set_batch_size", 1000)
@@ -240,6 +242,7 @@ local function checkpoint()
   near(storage.earned.bookmark, storage.earned.meter, "earned_reload: checkpoint has unconsumed credits")
   storage.earned_quality = case.entity.get_module_inventory()[1].quality.name
   storage.earned_products = case.producer.products_finished
+  storage.previous_sample = snapshot(case.producer)
   storage.checkpoint_tick = game.tick
   storage.phase = "checkpoint"
   check(game.is_multiplayer(), "earned_reload: checkpoint needs server_save in multiplayer")
@@ -252,6 +255,26 @@ local function earned_reload()
   local state = snapshot(case.entity)
   local elapsed = game.tick - storage.checkpoint_tick
   check(elapsed > 0, "earned_reload: checkpoint did not advance")
+
+  -- The whole queue fits in a batch here. Check the saved deadline and each
+  -- subsequent visit, including the first interval that ends in working status.
+  local previous = storage.previous_sample
+  local sample = snapshot(case.producer)
+  if sample.last_checked_tick == previous.last_checked_tick then
+    check(game.tick <= previous.next_batch_tick, "earned_reload: missed scheduled visit")
+    near(sample.meter, previous.meter, "earned_reload: payout between batches")
+  else
+    check(sample.last_checked_tick == previous.next_batch_tick, "earned_reload: visit at wrong tick")
+    local interval = sample.next_batch_tick - sample.last_checked_tick
+    check(interval >= 1 and interval <= 4, "earned_reload: invalid delay between passes")
+    if sample.meter > previous.meter then
+      local ticks = sample.last_checked_tick - previous.last_checked_tick
+      near(sample.meter - previous.meter, ticks * credits_per_tick(case.producer),
+        "earned_reload: expected credit for the elapsed ticks since the previous sample")
+    end
+    storage.previous_sample = sample
+  end
+
   if elapsed <= 20 then
     for slot, bonus in pairs(storage.earned.bonuses) do
       near(state.bonuses[slot], bonus, "earned_reload: saved slot bonus changed while idle")
@@ -265,8 +288,6 @@ local function earned_reload()
     if elapsed == 20 then case.producer.disabled_by_script = false end
   elseif state.bookmark > storage.earned.bookmark then
     check(case.producer.status == defines.entity_status.working, "earned_reload: producer did not resume")
-    near(state.bookmark - storage.earned.bookmark, credits_per_tick(case.producer),
-      "earned_reload: first working sample must only pay one tick after idle time")
     local stack = case.entity.get_module_inventory()[1]
     if stack.quality.name == storage.earned_quality then
       near(state.bonuses[1] - storage.earned.bonuses[1], state.bookmark - storage.earned.bookmark,

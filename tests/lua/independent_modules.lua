@@ -266,6 +266,83 @@ function tests.batch_budget()
   equal(info.module_failure_bonuses[1], 1)
 end
 
+function tests.batch_schedule()
+  -- Interleave surfaces, ending the pass with either a partial or exact batch.
+  for _, count in ipairs({3, 4}) do
+    reset()
+    settings.global["batch-entities-per-tick"].value = 2
+    storage.ticks_between_batches = 10
+    storage.next_batch_tick = 10
+    local draws = 0
+    math.random = function(low, high)
+      equal(low, 0)
+      equal(high, 3)
+      draws = draws + 1
+      return draws == 1 and 3 or 0
+    end
+    local function visit_tick(tick)
+      game.tick = tick
+      core.process_due_batch({tick = tick})
+    end
+    visit_tick(10) -- Empty queues don't choose delays.
+    equal(draws, 0)
+    local machines = {}
+    for i = 1, count do
+      local entity = host("assembling-machine", "legendary")
+      entity.surface_index = i % 2 + 1
+      machines[i] = track(entity)
+    end
+    visit_tick(11)
+    equal(storage.batch_index, 3)
+    equal(storage.next_batch_tick, 21)
+    equal(draws, 0)
+    visit_tick(21)
+    equal(storage.batch_index, 1)
+    equal(storage.next_batch_tick, 34)
+    equal(draws, 1)
+    core.initialize() -- Reload midway through a pending delay.
+    for tick = 22, 33 do visit_tick(tick) end
+    equal(machines[1].last_checked_tick, 11)
+    equal(machines[3].last_checked_tick, 21)
+    visit_tick(34)
+    equal(machines[1].last_checked_tick, 34)
+    equal(storage.next_batch_tick, 44)
+    visit_tick(44)
+    equal(draws, 2)
+    equal(storage.next_batch_tick, 54)
+    -- On surface 2 the machines have worked from tick 10 to ticks 34 and 44.
+    near(storage.surface_meters[2], (24 + 34) / 2 / ticks_per_hour)
+  end
+end
+
+function tests.periodic_machine()
+  reset()
+  local machine = host("assembling-machine", "legendary")
+  local info = track(machine)
+  storage.ticks_between_batches = 60
+  storage.next_batch_tick = 58
+  -- The first two visits see idle tick 58. A two-tick delay shifts the third
+  -- visit to working tick 0 in the next cycle.
+  local delays = {0, 2, 1}
+  local draws = 0
+  math.random = function(low, high)
+    equal(low, 0)
+    equal(high, 3)
+    draws = draws + 1
+    return delays[draws]
+  end
+  for tick = 1, 180 do
+    game.tick = tick
+    machine.status = tick % 60 < 30 and defines.entity_status.working or defines.entity_status.full_output
+    core.process_due_batch({tick = tick})
+    if tick < 180 then equal(storage.surface_meters[1], nil) end
+  end
+  equal(draws, 3)
+  equal(info.last_checked_tick, 180)
+  equal(storage.next_batch_tick, 241)
+  near(storage.surface_meters[1], 62 / ticks_per_hour)
+end
+
 function tests.capped_and_disabled_hosts()
   reset()
   storage.config.upgrade_limit_levels.beacon = 3

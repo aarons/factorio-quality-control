@@ -64,6 +64,8 @@ The multiplier has no cap. With scaling enabled, crafting speeds below 1 slow pr
 
 Checks sample the current status and speed for the whole interval. This can miss short bursts of activity or give a brief burst credit for an entire interval. More frequent checks give a finer estimate. An existing machine starts fresh when tracking is rebuilt, with no bonus for products made before the scan.
 
+All surfaces share one processing queue. After each full pass, the mod adds a random 0–3 game ticks to the usual wait before the next batch. This helps checks land at different points in a repeating work cycle, even in a factory that never changes. The extra ticks count toward elapsed time.
+
 ### Chance-Based Changes
 
 Each eligible machine gets one roll per visit with positive credits. The chance is its current percentage multiplied by the credits earned on that visit. For example, at 3% per credit and one work hour per credit, a 15-minute interval gives a working speed-4 assembler a 0.75% chance with **None** or 1.5% with **Square root**.

@@ -371,6 +371,11 @@ local function populate_excluded_surfaces_cache()
   end
 end
 
+local function reset_batch_schedule()
+  storage.ticks_between_batches = settings.global["batch-ticks-between-processing"].value
+  storage.next_batch_tick = game.tick + storage.ticks_between_batches
+end
+
 local function reinitialize_quality_control_storage(command)
   if command and command.player_index then
     local player = game.get_player(command.player_index)
@@ -384,6 +389,7 @@ local function reinitialize_quality_control_storage(command)
   populate_excluded_surfaces_cache()
   core.initialize()
   core.scan_and_populate_entities()
+  reset_batch_schedule()
 
   if command and command.player_index then
     local player = game.get_player(command.player_index)
@@ -394,16 +400,11 @@ local function reinitialize_quality_control_storage(command)
 end
 
 
---- Registers the main processing loop based on the current setting
-local function register_main_loop()
-  -- on_nth_tick registrations are keyed by interval, so clear any existing
-  -- registration first or the loop would run at both the old and new cadence
-  script.on_nth_tick(nil)
-  script.on_nth_tick(storage.ticks_between_batches, core.batch_process_entities)
-end
-
 local function register_event_handlers()
   script.on_event(defines.events.on_tick, celebrations.on_tick)
+  -- Keep upgrades in their usual event phase, after on_tick handlers have
+  -- read circuit values. Check every tick so a pass can shift by just one.
+  script.on_nth_tick(1, core.process_due_batch)
   script.on_event(defines.events.on_string_translated, upgrade_chat.on_string_translated)
   script.on_event(defines.events.on_player_left_game, upgrade_chat.clear_player)
   script.on_event(defines.events.on_player_removed, function(event)
@@ -445,11 +446,9 @@ local function register_event_handlers()
   script.on_event(defines.events.on_surface_renamed, exclusions.on_surface_renamed)
   script.on_event(defines.events.on_surface_imported, exclusions.on_surface_imported)
 
-  -- Re-register the main loop when its tick interval is changed mid-game
   script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
     if event.setting == "batch-ticks-between-processing" then
-      storage.ticks_between_batches = settings.global["batch-ticks-between-processing"].value
-      register_main_loop()
+      reset_batch_schedule()
     elseif upgrade_limit_settings[event.setting] then
       -- An upgrade limit (or a custom upgrade limit it may reference) changed;
       -- rebuild tracked entities and config
@@ -470,9 +469,8 @@ script.on_init(function()
   populate_excluded_surfaces_cache()
   core.initialize()
   core.scan_and_populate_entities()
-  storage.ticks_between_batches = settings.global["batch-ticks-between-processing"].value
+  reset_batch_schedule()
   register_event_handlers()
-  register_main_loop()
 end)
 
 -- Ran when settings change or mod version updates
@@ -480,9 +478,7 @@ script.on_configuration_changed(function(_)
   setup_data_structures()
   migrate_upgrade_limits_to_runtime_settings()
   reinitialize_quality_control_storage()
-  storage.ticks_between_batches = settings.global["batch-ticks-between-processing"].value
   register_event_handlers()
-  register_main_loop()
 end)
 
 
@@ -500,5 +496,4 @@ end)
 script.on_load(function()
   core.initialize()
   register_event_handlers()
-  register_main_loop()
 end)

@@ -124,7 +124,7 @@ markers, and timeouts fail; the runner terminates its own processes on exit.
 | `capped_host` | A working producer pays for a module in a capped uncommon beacon before its first craft finishes. Checks host identity, item count and recalculated speed effect. |
 | `capacity` | Quality Control upgrades a fixture assembler through four → two → four slots. Per-slot bonuses, dormant history, inspection output, actual inventory capacity, and batch-budget accounting are checked. |
 | `late_insert` | An empty capped host keeps receiving visits while its surface progresses. Later insertion keeps the slot bonus, earns nothing from already-observed empty intervals, and begins earning from new work without rebuilding tracking. |
-| `earned_reload` | Reloading preserves a failed-roll bonus and meter bookmarks, pays nothing while idle and pays exactly one tick when work resumes. Base tests use the shipped flat default. Space Age tests use the square root of the producer's actual crafting speed. |
+| `earned_reload` | Reloading preserves the next scheduled batch, failed-roll bonus and meter bookmarks. Checks the 0–3 tick delay, zero idle credit and elapsed time when work resumes. Base tests use the shipped flat default. Space Age tests use the square root of the producer's actual crafting speed. |
 | `upgrade_sounds` | Registers the vanilla speaker samples and validates all 385 selectable sound paths through the real engine, without requiring connected players. |
 | `infrastructure` | Checks disabled defaults, runtime rescans, new builds, quality caps and replacement tracking. Checks underground belt catch-up from either end, alert counts, inventories, linked entities and pending orders. With Space Age, checks attached cargo bays and the last cargo slot. |
 | `entity_settings` | Compares train stop names, color, limits, priority and circuit settings, static and conditional panel text and icons, map visibility, and descriptions and parameters for all eight selector operations. With Space Age, checks manual landing pad requests and an inactive named group with a multiplier and quality filters. |
@@ -179,8 +179,10 @@ The `test_*.py` files check metadata, changelogs, localization, whitespace,
 Lua syntax, require placement, global usage, and restricted `on_load` access.
 `test_independent_modules.py` runs the production Lua modules against the small API
 doubles in `tests/lua/independent_modules.lua`.
-The same batch tests cover all crafting speed modes, inconsistent visit intervals,
+The same batch tests cover all crafting speed modes, uneven visit intervals,
 idle and suspended samples, machine inspection, surface moves and turret damage.
+They also check a half-idle machine on a repeating cycle and a queue with
+interleaved surfaces, including partial and exact final batches.
 `test_celebrations.py` checks each alert toggle alone, combined machine/module
 delivery, recipient and surface selection, modded qualities, bursts, and drawing
 cleanup after expiry, setting changes, disconnects, force changes, and invalid

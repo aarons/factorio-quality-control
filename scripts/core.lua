@@ -462,12 +462,7 @@ function core.batch_process_entities()
   local modules_upgraded = {}
   local visited = {}
 
-  while checked < batch_size do
-    if batch_index > #entity_list then
-      batch_index = 1
-      break
-    end
-
+  while checked < batch_size and batch_index <= #entity_list do
     local unit_number = entity_list[batch_index]
     -- A replacement may be appended during an event callback. It has already
     -- received this visit's module processing and must wait for the next pass.
@@ -536,8 +531,22 @@ function core.batch_process_entities()
     ::continue::
   end
 
-  storage.batch_index = batch_index
+  -- Detect the end even when the last entity exactly used the batch budget.
+  local finished_pass = batch_index > #entity_list
+  storage.batch_index = finished_pass and 1 or batch_index
   notifications.show_quality_notifications(entities_upgraded, modules_upgraded)
+  return finished_pass
+end
+
+function core.process_due_batch(event)
+  local tick = event.tick
+  if tick < (storage.next_batch_tick or 0) or #entity_list == 0 then return end
+
+  -- All surfaces share this queue. Shift the next pass by a few actual ticks
+  -- so periodic machines aren't always sampled at the same point in a cycle.
+  local finished_pass = core.batch_process_entities()
+  local delay = finished_pass and math.random(0, 3) or 0
+  storage.next_batch_tick = tick + storage.ticks_between_batches + delay
 end
 
 return core

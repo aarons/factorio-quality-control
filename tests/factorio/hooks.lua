@@ -35,6 +35,8 @@ remote.add_interface("qc-test", {
       meter = storage.surface_meters[entity.surface_index] or 0,
       inspection = lines,
       batch_index = storage.batch_index,
+      last_checked_tick = state.last_checked_tick,
+      next_batch_tick = storage.next_batch_tick,
       queue = storage.entity_list,
     }
   end,
