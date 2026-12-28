@@ -5,7 +5,9 @@ Date: 27. 12. 2026
     - Added optional quality upgrades for belts, underground belts, splitters, loaders, pipes,
       underground pipes, valves, storage tanks, chests, cargo landing pads and bays, train stops
       and signals, display panels, selector combinators and burner generators.
-    - All eight new groups start disabled. To enable a group, raise its upgrade limit above
+    - Selector combinators and display panels use the existing combinator and speaker limit.
+      If you already enabled combinator upgrades, both types will start upgrading too.
+    - All seven new groups start disabled. To enable a group, raise its upgrade limit above
       Common in the Map tab of Mod settings. These entities earn progress from production
       on the same surface.
     - Either end of a connected underground belt can trigger an upgrade. Both ends take the

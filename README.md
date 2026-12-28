@@ -27,7 +27,7 @@ The mod tracks two categories of entities with different quality management appr
 - Infrastructure: mining drills, labs, inserters, pumps, radar, roboports
 - Power: electric poles, solar panels, accumulators, generators, reactors
 - Defense: turrets, walls, gates
-- Logic: combinators, beacons, speakers
+- Logic: combinators, display panels, beacons, speakers
 - Space Age: lightning rods, asteroid collectors, thrusters
 
 Secondary entities advance via a per-surface progression meter: each surface keeps a running total of the upgrade credits the average primary entity there has earned, and every secondary entity earns whatever the meter added since its last visit. This keeps infrastructure upgrading at the same pace as the production machines around it, no matter how many secondary entities exist. See the Technical Details section below for how the meter works.
@@ -42,7 +42,7 @@ In **Mod settings → Map**, raise a group's upgrade limit above **Common** to e
 - Regular, logistic and linked chests
 - Cargo landing pads, cargo bays and unloading bays
 - Train stops and signals
-- Display panels and selector combinators
+- Combinators (including selectors), display panels and programmable speakers
 - Burner generators added by mods
 
 Either end of an underground belt can trigger an upgrade. Factorio upgrades both ends to the higher of the rolled quality and the other end's current quality. This lets a lower-quality end catch up even when its partner is already above the belt limit. Pending player orders take priority. Tiles, flooring, rail track and land mines stay outside the upgrade system.

@@ -103,20 +103,20 @@ local function power(build, x, y)
   source.power_production = 1000000
 end
 
-function cases.setup(build, target, pad)
+function cases.setup(build, target, pad, unchanged)
   power(build, -12, 4)
   power(build, 22, 0)
   local entities = {
     station = target("train-stop", -15, 7),
     wired_station = target("train-stop", -15, 11),
-    source = build("constant-combinator", -10.5, 9.5),
+    source = unchanged("constant-combinator", -10.5, 9.5),
     counter = target("selector-combinator", -6.5, 6),
     screen = target("display-panel", -4.5, 6.5),
     sign = target("display-panel", -2.5, 6.5),
     pad = pad,
     filter = target("selector-combinator", 21.5, 5),
-    pad_source = build("constant-combinator", 21.5, 2.5),
-    monitor = build("constant-combinator", 21.5, 8.5),
+    pad_source = unchanged("constant-combinator", 21.5, 2.5),
+    monitor = unchanged("constant-combinator", 21.5, 8.5),
   }
   for i, key in ipairs({"minimum", "indexed", "random", "transfer", "time", "stack", "rocket"}) do
     entities[key] = target("selector-combinator", -8.5 + i, 10)

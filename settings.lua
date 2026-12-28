@@ -265,7 +265,6 @@ local upgrade_limit_settings = {
     {name = "upgrade-limit-combinators-and-speakers", default = "common", order = "d-06"},
     {name = "upgrade-limit-containers", default = "common", order = "d-06a"},
     {name = "upgrade-limit-defense-walls-and-gates", default = "unlimited", order = "d-07"},
-    {name = "upgrade-limit-displays-and-selectors", default = "common", order = "d-07a"},
     {name = "upgrade-limit-furnaces", default = "unlimited", order = "d-08"},
     {name = "upgrade-limit-generators", default = "unlimited", order = "d-09"},
     {name = "upgrade-limit-heat-pipes", default = "common", order = "d-10"},

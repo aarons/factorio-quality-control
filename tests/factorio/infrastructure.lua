@@ -122,7 +122,7 @@ function infrastructure.start(surface)
   for _, entity in ipairs({chest, logistic, linked, pad}) do
     check(entity.insert{name = "copper-plate", count = 17, quality = "rare"} == 17, "fill " .. entity.name)
   end
-  local station, panel = entity_settings.setup(build, target, pad)
+  local station, panel = entity_settings.setup(build, target, pad, unchanged)
   target("rail-signal", -12.5, 6.5)
   target("rail-chain-signal", -10.5, 6.5)
   local generator = target("burner-generator", -18, 0)
@@ -131,7 +131,7 @@ function infrastructure.start(surface)
   layout.groups = {
     {"belts", layout.start}, {"pipes", layout.inlet}, {"storage-tanks", layout.tank},
     {"containers", chest}, {"cargo", pad}, {"train-stops-and-signals", station},
-    {"displays-and-selectors", panel}, {"burner-generators", generator},
+    {"combinators-and-speakers", panel}, {"burner-generators", generator},
   }
   for _, group in ipairs(layout.groups) do
     check(settings.global["upgrade-limit-" .. group[1]].value == "common", group[1] .. " enabled by default")
@@ -207,7 +207,7 @@ local function verify_upgrades()
     check(tracked(replacement) == (index <= layout.belt_count), entry.name .. " incorrect tracking after upgrade")
   end
   for _, entity in ipairs(layout.controls) do
-    check(entity.valid and entity.quality.name == "normal", "expected a normal segment")
+    check(entity.valid and entity.quality.name == "normal", "expected unchanged quality")
   end
   verify_matched_pair(-9.5, "rare")
   verify_matched_pair(3.5, "legendary")

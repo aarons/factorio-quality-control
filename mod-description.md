@@ -14,7 +14,7 @@ Nearly all entity types are supported:
 - Combat: turrets, artillery turrets, walls, gates, radar
 - Logistics: inserters, beacons, roboports
 - Space Age: asteroid collectors, thrusters
-- Other: labs, combinators, programmable speakers, lamps, fluid pumps
+- Other: labs, combinators, display panels, programmable speakers, lamps, fluid pumps
 
 ## Customization options
 ---
@@ -101,7 +101,7 @@ In general, this mod avoids altering hidden or indestructible entities in the ga
 
 **Optional infrastructure upgrades**
 
-Belts, pipes, storage tanks, chests, cargo landing pads and bays, train stops and signals, display panels, selector combinators and burner generators start disabled. In Mod settings → Map, raise a group's upgrade limit above Common to try it. Factorio upgrades both ends of a connected underground belt together.
+Belts, pipes, storage tanks, chests, cargo landing pads and bays, train stops and signals, combinators, display panels, programmable speakers and burner generators start disabled. Selector combinators and display panels share the existing combinator upgrade limit. In Mod settings → Map, raise a group's upgrade limit above Common to try it. Factorio upgrades both ends of a connected underground belt together.
 
 Mixed-quality belts and pipes haven't been tested on large bases. Tracking all those segments can increase the time between checks. Feedback is welcome!
 
