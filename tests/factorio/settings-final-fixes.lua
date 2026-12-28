@@ -3,6 +3,9 @@ local function default(kind, name, value)
 end
 
 default("string", "change-modules-with-entity", "independent")
+-- Exercise the shipped default in the base suite and a scaled rate with
+-- real quality-adjusted crafting speeds in the Space Age suite.
+if mods["space-age"] then default("string", "crafting-speed-scaling", "square-root") end
 default("double", "manufacturing-hours-for-change", 0.001)
 default("double", "percentage-chance-of-change", 1)
 default("double", "quality-increase-cost", 0)

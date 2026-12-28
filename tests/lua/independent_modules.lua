@@ -1,5 +1,5 @@
 -- Engine globals and randomness are replaced only in this isolated test process.
--- luacheck: globals game math
+-- luacheck: globals game math defines
 local core = require("scripts.core")
 local module_upgrades = require("scripts.module_upgrades")
 local notifications = require("scripts.notifications")
@@ -10,9 +10,15 @@ local random_calls = 0
 local roll = 0.99
 local alerts = {}
 local printed = {}
+local ticks_per_hour = 60 * 60 * 60
+defines = {entity_status = {working = 1, no_power = 2, full_output = 3}}
 
 local function equal(actual, expected)
   assert(actual == expected, "expected " .. tostring(expected) .. ", got " .. tostring(actual))
+end
+
+local function near(actual, expected)
+  assert(math.abs(actual - expected) < 1e-9, "expected " .. expected .. ", got " .. actual)
 end
 
 local function reset(mode)
@@ -29,7 +35,7 @@ local function reset(mode)
   local config = {
     change_modules_with_entity = mode or "independent", base_percentage_chance = 1,
     accumulation_percentage = 100, turrets_contribute_credits = false,
-    crafting_speed_affects_progression = true, turret_damage_per_manufacturing_hour = 36000,
+    crafting_speed_scaling = "none", turret_damage_per_manufacturing_hour = 36000,
     skip_hidden_qualities = false, sticky_hidden_qualities = true,
   }
   storage = {
@@ -40,7 +46,7 @@ local function reset(mode)
     quality_multipliers = {[0] = 1, 1, 1, 1, 1},
     config = {settings_data = config, is_tracked_type = {}, can_attempt_quality_change = {}, upgrade_limit_levels = {}},
   }
-  for _, kind in ipairs({"beacon", "lab", "assembling-machine", "electric-pole"}) do
+  for _, kind in ipairs({"beacon", "lab", "assembling-machine", "furnace", "rocket-silo", "ammo-turret", "electric-pole"}) do
     storage.config.is_tracked_type[kind] = true
     storage.config.can_attempt_quality_change[kind] = true
     storage.config.upgrade_limit_levels[kind] = 999
@@ -94,10 +100,9 @@ local function host(kind, quality, slots)
     quality = prototypes.quality[quality or "legendary"], force = game.forces.player,
     surface_index = 1, surface = {index = 1, valid = true}, destructible = true,
     prototype = {selectable_in_game = true, items_to_place_this = {{name = "beacon"}}, name = kind or "beacon"},
-    inventory = slots, products_finished = 0, energy = 0,
+    inventory = slots, energy = 0, status = defines.entity_status.working, crafting_speed = 1,
   }
   entity.get_module_inventory = function() return entity.inventory end
-  entity.get_recipe = function() return {prototype = {energy = 3600}} end
   entity.to_be_deconstructed = function() return entity.suspended end
   entity.to_be_upgraded = function() return false end
   entity.order_upgrade = function(order) entity.target_quality = order.target.quality; return true end
@@ -289,7 +294,7 @@ function tests.primary_secondary_credits()
   local primary = host("assembling-machine", "legendary", {stack("normal")})
   local primary_info = track(primary)
   local secondary = track(host(nil, nil, {stack("normal")}))
-  primary.products_finished = 2
+  game.tick = 2 * ticks_per_hour
   core.batch_process_entities()
   equal(primary_info.module_failure_bonuses[1], 2)
   equal(secondary.module_failure_bonuses[1], 2)
@@ -297,10 +302,160 @@ function tests.primary_secondary_credits()
   equal(storage.surface_meters[1], 2)
   storage.config.can_attempt_quality_change["assembling-machine"] = false
   storage.config.upgrade_limit_levels["assembling-machine"] = 1
-  primary.products_finished = 3
+  game.tick = 3 * ticks_per_hour
   core.batch_process_entities()
   equal(primary_info.module_failure_bonuses[1], 2)
   equal(storage.surface_meters[1], 3)
+end
+
+function tests.working_samples()
+  reset()
+  game.tick = 100 * ticks_per_hour
+  local machine = host("assembling-machine", "normal")
+  machine.crafting_speed = 64
+  local info = track(machine)
+  core.batch_process_entities() -- No elapsed time, even on an old map.
+  for _, status in ipairs({defines.entity_status.no_power, defines.entity_status.full_output}) do
+    machine.status = status
+    game.tick = game.tick + ticks_per_hour
+    core.batch_process_entities()
+  end
+  machine.status = defines.entity_status.working
+  machine.suspended = true
+  game.tick = game.tick + ticks_per_hour
+  core.batch_process_entities()
+  equal(random_calls, 0)
+  equal(storage.surface_meters[1], nil)
+  equal(info.chance_to_change, 1)
+
+  machine.suspended = false
+  game.tick = game.tick + ticks_per_hour / 4
+  core.initialize() -- Reload with a partially elapsed interval.
+  core.batch_process_entities()
+  core.batch_process_entities() -- A second visit on the same tick pays nothing.
+  equal(random_calls, 1)
+  equal(info.chance_to_change, 1.25)
+  equal(storage.surface_meters[1], 0.25)
+
+  -- Moving to a new surface rebases the clock, as does a pre-update save
+  -- without a sampling timestamp.
+  machine.surface_index, machine.surface = 2, {index = 2, valid = true}
+  game.tick = game.tick + ticks_per_hour
+  core.batch_process_entities()
+  equal(storage.surface_primary_counts[1], 0)
+  equal(storage.surface_primary_counts[2], 1)
+  info.last_checked_tick = nil
+  game.tick = game.tick + ticks_per_hour
+  core.batch_process_entities()
+  equal(storage.surface_meters[2], nil)
+  game.tick = game.tick + ticks_per_hour
+  core.batch_process_entities()
+  equal(storage.surface_meters[2], 1)
+end
+
+function tests.speed_scaling()
+  for _, case in ipairs({
+    {"none", 64, 1}, {"cube-root", 64, 4}, {"square-root", 64, 8}, {"linear", 64, 64},
+    {"none", 0.25, 1}, {"cube-root", 0.125, 0.5}, {"square-root", 0.25, 0.5}, {"linear", 0.25, 0.25},
+    {"square-root", 65536, 256}, {"linear", 65536, 65536},
+  }) do
+    local scaling, speed, multiplier = table.unpack(case)
+    reset()
+    storage.config.settings_data.crafting_speed_scaling = scaling
+    storage.quality_multipliers[1] = 2
+    core.initialize()
+    local machine = host("furnace", "uncommon")
+    machine.crafting_speed = speed
+    track(machine)
+    -- An idle primary belongs in the divisor even while it contributes zero.
+    local idle = host("rocket-silo", "normal")
+    idle.status = defines.entity_status.no_power
+    track(idle)
+    game.tick = ticks_per_hour
+    core.batch_process_entities()
+    local credits = multiplier / storage.quality_multipliers[1]
+    near(storage.surface_meters[1], credits / 2)
+    equal(random_calls, 1)
+    equal(machine.replacement ~= nil, roll < credits * 0.01)
+  end
+end
+
+function tests.elapsed_time()
+  -- Changing the batch interval must not change total work or failure bonuses.
+  for _, intervals in ipairs({{216000}, {1, 107999, 108000}}) do
+    reset()
+    storage.config.settings_data.crafting_speed_scaling = "square-root"
+    core.initialize()
+    local silo = host("rocket-silo", "normal", {stack("normal")})
+    silo.crafting_speed = 9
+    local info = track(silo)
+    local secondary = track(host("beacon", "normal"))
+    for _, ticks in ipairs(intervals) do
+      game.tick = game.tick + ticks
+      core.batch_process_entities()
+    end
+    near(storage.surface_meters[1], 3)
+    near(info.chance_to_change, 4)
+    near(secondary.chance_to_change, 4)
+    near(info.module_failure_bonuses[1], 3)
+  end
+
+  -- A quarter hour at speed 9 earns 0.75 credits and rolls at 0.75%.
+  for _, sample in ipairs({0.0074, 0.0076}) do
+    reset()
+    storage.config.settings_data.crafting_speed_scaling = "square-root"
+    core.initialize()
+    local entity = host("assembling-machine", "normal")
+    entity.crafting_speed = 9
+    track(entity)
+    roll = sample
+    game.tick = ticks_per_hour / 4
+    core.batch_process_entities()
+    equal(entity.replacement ~= nil, sample < 0.0075)
+  end
+end
+
+function tests.machine_inspection()
+  reset()
+  storage.config.settings_data.crafting_speed_scaling = "square-root"
+  storage.quality_multipliers[4] = 2
+  core.initialize()
+  local machine = host("furnace", "legendary")
+  machine.crafting_speed = 16
+  track(machine)
+  game.players[1].selected = machine
+  game.tick = ticks_per_hour / 2
+  notifications.show_entity_quality_info(game.players[1], core.get_entity_info)
+  equal(printed[#printed][1], "quality-control.machine-credit-rate")
+  equal(printed[#printed][2], "2")
+  game.tick = ticks_per_hour
+  core.batch_process_entities()
+  equal(storage.surface_meters[1], 2)
+  machine.status = defines.entity_status.full_output
+  notifications.show_entity_quality_info(game.players[1], core.get_entity_info)
+  equal(printed[#printed][2], "0")
+end
+
+function tests.turret_damage()
+  for _, contribute in ipairs({false, true}) do
+    reset()
+    storage.config.settings_data.turrets_contribute_credits = contribute
+    storage.config.settings_data.crafting_speed_scaling = "linear"
+    core.initialize()
+    local turret = host("ammo-turret", "normal")
+    turret.status, turret.crafting_speed, turret.damage_dealt = nil, nil, 72000
+    local info = track(turret)
+    game.tick = ticks_per_hour
+    core.batch_process_entities()
+    equal(random_calls, 0)
+    equal(info.chance_to_change, 3)
+    equal(storage.surface_meters[1], nil)
+    turret.damage_dealt = 90000
+    game.tick = game.tick + 1
+    core.batch_process_entities()
+    equal(info.chance_to_change, 3.5)
+    equal(storage.surface_meters[1], contribute and 0.5 or nil)
+  end
 end
 
 function tests.replacement()
@@ -309,7 +464,7 @@ function tests.replacement()
   local info = track(entity)
   info.module_failure_bonuses = {1, 2, 3, 4}
   entity.replacement_inventory = {entity.inventory[1], stack()}
-  entity.products_finished = 1
+  game.tick = ticks_per_hour
   roll = function(call) return call == 1 and 0.99 or 0 end
   core.batch_process_entities()
   local replacement = entity.replacement
@@ -355,8 +510,8 @@ function tests.replacement()
   for i = 1, 3 do
     entities[i] = host("assembling-machine", "normal", {stack("normal")})
     track(entities[i])
-    entities[i].products_finished = 1
   end
+  game.tick = ticks_per_hour
   roll = 0
   for _ = 1, 3 do core.batch_process_entities() end
   for i = 1, 3 do assert(entities[i].replacement, "host starved by replacements") end
@@ -383,7 +538,7 @@ function tests.legacy_modes()
     local entity = host("assembling-machine", "rare", {stack("normal")})
     local info = track(entity)
     equal(info.module_failure_bonuses, nil)
-    entity.products_finished = 1
+    game.tick = ticks_per_hour
     roll = 0
     core.batch_process_entities()
     local expected = mode == "disabled" and "normal" or mode == "enabled" and "uncommon" or "epic"

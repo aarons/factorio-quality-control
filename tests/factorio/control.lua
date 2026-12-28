@@ -5,6 +5,12 @@ local infrastructure = require("infrastructure")
 local loaded_checkpoint = false
 local BONUS = {11, 22, 33, 44}
 
+local function credits_per_tick(machine)
+  -- The fixture uses 0.001 game hours per credit (216 ticks).
+  local multiplier = script.active_mods["space-age"] and math.sqrt(machine.crafting_speed) or 1
+  return multiplier / 216
+end
+
 local function check(condition, message)
   assert(condition, "QC_TEST FAIL: " .. message)
 end
@@ -61,6 +67,8 @@ local function producer(where)
 end
 
 script.on_init(function()
+  local expected_scaling = script.active_mods["space-age"] and "square-root" or "none"
+  check(settings.startup["crafting-speed-scaling"].value == expected_scaling, "unexpected crafting speed scaling")
   storage.passed = {}
   storage.phase = "progress"
 
@@ -68,7 +76,7 @@ script.on_init(function()
   local capped = create(capped_surface, "beacon", 0, "uncommon")
   local inventory = capped.get_module_inventory()
   check(inventory.insert{name = "speed-module", count = 1} == 1, "capped_host: insert module")
-  remote.call("qc-test", "seed_bonuses", capped, {10000, 0})
+  remote.call("qc-test", "seed_bonuses", capped, {100000, 0})
   storage.capped = {entity = capped, id = capped.unit_number, producer = producer(capped_surface),
     effect = capped.effects.speed, count = module_count(inventory)}
 
@@ -105,8 +113,11 @@ local function capped_host()
   check(inventory[1].name == "speed-module" and module_count(inventory) == case.count,
     "capped_host: module identity/count changed")
   check(case.entity.effects.speed > case.effect, "capped_host: engine did not recalculate the module effect")
-  check(case.producer.products_finished > 0 and snapshot(case.entity).meter > 0,
-    "capped_host: requires real manufacturing credits")
+  check(case.producer.status == defines.entity_status.working and case.producer.products_finished == 0,
+    "capped_host: expected working time to pay before the first completed craft")
+  local meter = snapshot(case.entity).meter
+  check(meter > 0 and meter <= game.tick * credits_per_tick(case.producer) + 0.000001,
+    "capped_host: unexpected working time payout")
   near(snapshot(case.entity).bonuses[1], 0, "capped_host: successful slot bonus resets")
   case.producer.disabled_by_script = true
   pass("capped_host")
@@ -253,7 +264,9 @@ local function earned_reload()
       "earned_reload: historical credits paid an upgrade")
     if elapsed == 20 then case.producer.disabled_by_script = false end
   elseif state.bookmark > storage.earned.bookmark then
-    check(case.producer.products_finished > storage.earned_products, "earned_reload: no new production")
+    check(case.producer.status == defines.entity_status.working, "earned_reload: producer did not resume")
+    near(state.bookmark - storage.earned.bookmark, credits_per_tick(case.producer),
+      "earned_reload: first working sample must only pay one tick after idle time")
     local stack = case.entity.get_module_inventory()[1]
     if stack.quality.name == storage.earned_quality then
       near(state.bonuses[1] - storage.earned.bonuses[1], state.bookmark - storage.earned.bookmark,

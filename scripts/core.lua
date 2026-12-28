@@ -137,28 +137,20 @@ function core.get_entity_info(entity, previous_info)
     -- Bookmark the surface meter at its current value so the entity only earns
     -- credits generated after tracking begins, never the meter's history
     tracked_entities[id].last_seen_meter = storage.surface_meters[surface_index] or 0
-    return tracked_entities[id]
-  end
-
-  -- Initialize manufacturing hours based on current activity
-  -- This ensures we don't double-count hours for already-active entities
-  local current_hours = progression.get_manufacturing_hours(entity, is_turret)
-  tracked_entities[id].manufacturing_hours = current_hours
-
-  -- Calculate how many upgrade attempts would have occurred in the past
-  -- and adjust the chance percentage accordingly
-  if current_hours > 0 then
+  elseif is_turret then
+    -- Existing turret damage can pre-charge the failure bonus once on
+    -- registration, but never pays past damage into the surface meter.
+    local current_hours = progression.turret_hours(entity)
+    tracked_entities[id].last_damage_hours = current_hours
     local hours_needed = quality_multipliers[entity.quality.level]
-    local progression_hours = progression.to_progression_hours(current_hours, entity, is_turret)
-    local past_attempts = math.floor(progression_hours / hours_needed)
-
-    -- Simulate the chance accumulation from missed upgrade attempts
+    local past_attempts = math.floor(current_hours / hours_needed)
     if past_attempts > 0 and accumulation_percentage > 0 then
       local chance_increase = past_attempts * (base_percentage_chance * accumulation_percentage / 100)
       tracked_entities[id].chance_to_change = tracked_entities[id].chance_to_change + chance_increase
     end
-    -- Past hours only pre-charge the failure accumulation; they never deposit into the
-    -- surface meter, so re-running quality-control-init can't be farmed for credits
+  else
+    -- New builds, replacements and rescans start at the current game tick.
+    tracked_entities[id].last_checked_tick = game.tick
   end
   return tracked_entities[id]
 end
@@ -408,6 +400,7 @@ local function rehome_moved_entity(entity_info, surface_index)
       storage.surface_primary_counts[entity_info.surface_index] = math.max(0, old_count - 1)
     end
     storage.surface_primary_counts[surface_index] = (storage.surface_primary_counts[surface_index] or 0) + 1
+    if not entity_info.is_turret then entity_info.last_checked_tick = game.tick end
   elseif not entity_info.is_primary then
     entity_info.last_seen_meter = storage.surface_meters[surface_index] or 0
   end
@@ -415,52 +408,36 @@ local function rehome_moved_entity(entity_info, surface_index)
   module_upgrades.rebase(entity_info)
 end
 
-function core.process_primary_entity(entity_info, entity)
+local function process_primary_entity(entity_info, tick)
+  local entity = entity_info.entity
   local hours_needed = quality_multipliers[entity.quality.level]
-  local current_hours = progression.get_manufacturing_hours(entity, entity_info.is_turret)
-  local previous_hours = entity_info.manufacturing_hours or 0
-  local hours_worked = progression.to_progression_hours(current_hours - previous_hours, entity, entity_info.is_turret)
-  local credits_earned = hours_worked / hours_needed
-
-  local surface_index = entity.surface_index
-  if surface_index ~= entity_info.surface_index then
-    rehome_moved_entity(entity_info, surface_index)
-  end
+  local credits_earned = progression.sample_hours(entity_info, tick) / hours_needed
+  if credits_earned <= 0 then return 0 end
 
   -- The surface meter tracks the total credits the average depositing primary
   -- on the surface has earned, so each one deposits its own share of that
   -- average. Isolated turrets keep their credits for their own upgrade attempts
   -- instead of feeding the meter that secondary entities read.
   if feeds_surface_meter(entity_info.is_primary, entity_info.is_turret) then
+    local surface_index = entity_info.surface_index
     local primary_count = math.max(storage.surface_primary_counts[surface_index] or 1, 1)
     storage.surface_meters[surface_index] = (storage.surface_meters[surface_index] or 0)
       + credits_earned / primary_count
   end
 
-  return {
-    credits_earned = credits_earned,
-    current_hours = current_hours
-  }
+  return credits_earned
 end
 
-function core.process_secondary_entity(entity_info, entity)
-  local surface_index = entity.surface_index
-  if surface_index ~= entity_info.surface_index then
-    rehome_moved_entity(entity_info, surface_index)
-  end
-
+local function process_secondary_entity(entity_info)
   -- Read the surface meter like an electricity meter: credits earned are whatever
   -- the average primary earned since this entity's last reading. Visiting more or
   -- less often changes when credits arrive, never how many.
-  local meter = storage.surface_meters[surface_index] or 0
+  local meter = storage.surface_meters[entity_info.surface_index] or 0
   local rate_multiplier = settings.global["secondary-progression-rate"].value / 100
   local credits_earned = (meter - entity_info.last_seen_meter) * rate_multiplier
   entity_info.last_seen_meter = meter
 
-  return {
-    credits_earned = credits_earned,
-    current_hours = nil
-  }
+  return credits_earned
 end
 
 -- Surface deletion drops the meter and count entries; entities on the deleted
@@ -477,6 +454,7 @@ end
 -- Main batch processing loop
 
 function core.batch_process_entities()
+  local tick = game.tick
   local batch_size = settings.global["batch-entities-per-tick"].value
   local batch_index = storage.batch_index
   local checked = 0
@@ -530,22 +508,22 @@ function core.batch_process_entities()
     end
 
     local suspended = entity.to_be_deconstructed() or entity.to_be_upgraded()
-    local result
-    if not suspended then
-      if entity_info.is_primary then
-        result = core.process_primary_entity(entity_info, entity)
-        entity_info.manufacturing_hours = result.current_hours
-      else
-        result = core.process_secondary_entity(entity_info, entity)
-      end
+    local credits_earned = 0
+    if suspended then
+      -- A cancelled order must not turn time spent suspended into active work.
+      if entity_info.is_primary and not entity_info.is_turret then entity_info.last_checked_tick = tick end
+    elseif entity_info.is_primary then
+      credits_earned = process_primary_entity(entity_info, tick)
+    else
+      credits_earned = process_secondary_entity(entity_info)
     end
 
     if inventory or has_module_state then
       checked = checked + module_upgrades.process(entity_info, inventory, suspended, modules_upgraded)
     end
 
-    if not suspended and can_still_upgrade and result.credits_earned > 0 then
-      local replacement, partner = attempt_upgrade_normal(entity, result.credits_earned)
+    if can_still_upgrade and credits_earned > 0 then
+      local replacement, partner = attempt_upgrade_normal(entity, credits_earned)
       if replacement then record_upgrade(replacement, entities_upgraded, visited) end
       if partner then record_upgrade(partner, entities_upgraded, visited) end
     end

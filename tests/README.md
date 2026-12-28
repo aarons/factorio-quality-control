@@ -121,10 +121,10 @@ markers, and timeouts fail; the runner terminates its own processes on exit.
 
 | Case | Engine boundary covered |
 | --- | --- |
-| `capped_host` | A real producer pays for an independent module upgrade in a capped uncommon beacon; host identity, total item count, and recalculated speed effect are checked. |
+| `capped_host` | A working producer pays for a module in a capped uncommon beacon before its first craft finishes. Checks host identity, item count and recalculated speed effect. |
 | `capacity` | Quality Control upgrades a fixture assembler through four → two → four slots. Per-slot bonuses, dormant history, inspection output, actual inventory capacity, and batch-budget accounting are checked. |
 | `late_insert` | An empty capped host keeps receiving visits while its surface progresses. Later insertion keeps the slot bonus, earns nothing from already-observed empty intervals, and begins earning from new work without rebuilding tracking. |
-| `earned_reload` | A checkpoint contains an observed failed-roll bonus and consumed meter bookmarks. Reloading preserves them, pays no historical credits while idle, and resumes progression after production restarts. |
+| `earned_reload` | Reloading preserves a failed-roll bonus and meter bookmarks, pays nothing while idle and pays exactly one tick when work resumes. Base tests use the shipped flat default. Space Age tests use the square root of the producer's actual crafting speed. |
 | `upgrade_sounds` | Registers the vanilla speaker samples and validates all 385 selectable sound paths through the real engine, without requiring connected players. |
 | `infrastructure` | Checks disabled defaults, runtime rescans, new builds, quality caps and replacement tracking. Checks underground belt catch-up from either end, alert counts, inventories, linked entities and pending orders. With Space Age, checks attached cargo bays and the last cargo slot. |
 | `entity_settings` | Compares train stop names, color, limits, priority and circuit settings, static and conditional panel text and icons, map visibility, and descriptions and parameters for all eight selector operations. With Space Age, checks manual landing pad requests and an inactive named group with a multiplier and quality filters. |
@@ -134,8 +134,8 @@ markers, and timeouts fail; the runner terminates its own processes on exit.
 | `mixed_belts` | Compares alternating and uniform belts and runs a third route through paired undergrounds and a priority splitter. Checks both lanes, delivered item counts and qualities, internal line merging and disabling tracking again. |
 
 Infrastructure tests run after the reload checks because changing upgrade limits
-rebuilds tracking. One real craft powers the first round of upgrades. Space
-Age uses a second craft for the pad's uncommon-to-rare upgrade. The fixture sends
+rebuilds tracking. One working sample powers the first round of upgrades. Space
+Age uses a second sample for the pad's uncommon-to-rare upgrade. The fixture sends
 iron and uncommon copper before and after replacement. It waits for two straight
 nine-tile runs to merge before starting and logs changes to `line_equals` on the
 upgraded run. The uniform run must stay merged. The mixed run must merge again
@@ -156,7 +156,7 @@ two-slot assembler. These are real engine inventory changes during production
 module is inserted in a restored slot to verify its capacity without resetting
 the retained bonus.
 
-The fixture uses short recipes, small manufacturing-hour thresholds, and
+The fixture uses short recipes, 0.001 work hours per credit, and
 zero quality-chain skip probabilities. Setup hooks seed distinct slot bonuses
 and guarantee selected host/module successes. Failure accumulation is earned
 by observing a real failed roll, without relying on an exact RNG sequence.
@@ -179,6 +179,8 @@ The `test_*.py` files check metadata, changelogs, localization, whitespace,
 Lua syntax, require placement, global usage, and restricted `on_load` access.
 `test_independent_modules.py` runs the production Lua modules against the small API
 doubles in `tests/lua/independent_modules.lua`.
+The same batch tests cover all crafting speed modes, inconsistent visit intervals,
+idle and suspended samples, machine inspection, surface moves and turret damage.
 `test_celebrations.py` checks each alert toggle alone, combined machine/module
 delivery, recipient and surface selection, modded qualities, bursts, and drawing
 cleanup after expiry, setting changes, disconnects, force changes, and invalid

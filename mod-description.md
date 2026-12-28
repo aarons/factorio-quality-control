@@ -1,6 +1,6 @@
 This mod adds a chance for machines to upgrade in quality as they work.
 
-Progression is based on the time spent working instead of the number of items completed; so an assembler making iron gears for an hour will upgrade at the same rate as an assembler making science packs.
+Quality Control checks which machines are working and awards upgrade credits based on elapsed game time. By default, an assembler making iron gears for an hour earns the same credits as one making science packs for an hour.
 
 The mod is highly configurable and comes with sensible defaults.
 
@@ -20,11 +20,11 @@ Nearly all entity types are supported:
 ---
 Almost all settings can be enabled/disabled or min/maxed to extreme levels. Here are the main concepts:
 
-**Work hours needed**
-How many hours a machine must work for each upgrade attempt, with a broad range from as little as 3 seconds up to 1000 hours. The default is to require 1 hour of work.
+**Work hours per upgrade credit**
+By default a working machine earns one credit per game hour. You can set the time per credit anywhere from 3.6 seconds to 1000 hours. Each check uses the machine's current status for the interval since the previous check, so short bursts can be missed or overcounted.
 
 **Upgrade chance**
-By default, each upgrade attempt has a 3% chance of success, and grows by 0.2% with each failure.
+The default chance starts at 3% per credit. A quarter of a credit gives a quarter of the current chance. By default each full credit spent on failed rolls adds 0.6 percentage points to the chance per credit.
 
 **Difficulty scaling**
 Higher quality levels can optionally require more work, if you want to slow down progression at the top end.
@@ -32,8 +32,8 @@ Higher quality levels can optionally require more work, if you want to slow down
 **Module upgrades**
 Should modules in an entity be able to upgrade? By default it's off, but there are several options for controlling how these behave.
 
-**Crafting speed affects progression**
-You can decide if faster assemblers (those with beacons and speed modules) should earn upgrade attempts more quickly. By default this is off because it can compound the rate of progresion in the late game and is difficult to balance.
+**Crafting Speed Scaling**
+Choose how crafting speed affects assemblers, furnaces and rocket silos in startup settings. At crafting speed 64, None (default) earns the usual rate, Cube root earns 4×, Square root earns 8× and Linear earns 64×. Scaling has no upper limit. Productivity has no direct effect.
 
 ## Copy Paste Helper
 ---

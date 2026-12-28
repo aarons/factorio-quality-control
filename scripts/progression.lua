@@ -1,54 +1,49 @@
---[[
-progression.lua
-
-Computes manufacturing hours for primary entities and converts them into
-progression hours based on the crafting-speed setting. Kept as a leaf module
-(no requires) so both core.lua and notifications.lua can share it.
-]]
-
+-- Primary entities earn progression from sampled working time or turret damage.
 local progression = {}
 
-local turret_damage_per_manufacturing_hour = 36000
-local crafting_speed_affects_progression = false
+local ticks_per_hour = 60 * 60 * 60
+local turret_damage_per_hour
+local speed_scaling
 
 function progression.initialize(settings_data)
-  turret_damage_per_manufacturing_hour = settings_data.turret_damage_per_manufacturing_hour
-  crafting_speed_affects_progression = settings_data.crafting_speed_affects_progression
+  turret_damage_per_hour = settings_data.turret_damage_per_manufacturing_hour
+  speed_scaling = settings_data.crafting_speed_scaling
 end
 
-local function get_recipe_time(entity)
-  if entity.get_recipe() then
-    return entity.get_recipe().prototype.energy
-  elseif entity.type == "furnace" and entity.previous_recipe then
-    return entity.previous_recipe.name.energy
+-- Shared with inspection so looking at a machine never advances its clock.
+function progression.machine_rate(entity)
+  if entity.status ~= defines.entity_status.working then return 0 end
+
+  if speed_scaling == "cube-root" then
+    return entity.crafting_speed ^ (1 / 3)
+  elseif speed_scaling == "square-root" then
+    return math.sqrt(entity.crafting_speed)
+  elseif speed_scaling == "linear" then
+    return entity.crafting_speed
   end
-  return 0
+  return 1
 end
 
--- Cumulative hours of work completed, normalized to crafting speed 1
--- (turrets: damage dealt). Always measured in these units regardless of the
--- crafting-speed setting, so stored baselines stay valid if the setting changes.
-function progression.get_manufacturing_hours(entity, is_turret)
-  if is_turret then
-    return entity.damage_dealt / turret_damage_per_manufacturing_hour
-  end
-  return (entity.products_finished * get_recipe_time(entity)) / 3600
+function progression.turret_hours(entity)
+  return entity.damage_dealt / turret_damage_per_hour
 end
 
--- Converts a span of manufacturing hours into progression hours. When crafting
--- speed affects progression they are the same. Otherwise (the default) hours
--- are divided by the machine's current crafting speed, so progression tracks
--- time spent crafting rather than work completed. Turrets have no crafting
--- speed and are unaffected by the setting.
-function progression.to_progression_hours(hours, entity, is_turret)
-  if crafting_speed_affects_progression or is_turret then
-    return hours
+function progression.sample_hours(entity_info, tick)
+  local entity = entity_info.entity
+  if entity_info.is_turret then
+    local hours = progression.turret_hours(entity)
+    local previous = entity_info.last_damage_hours or hours
+    entity_info.last_damage_hours = hours
+    return math.max(0, hours - previous)
   end
-  local crafting_speed = entity.crafting_speed
-  if crafting_speed > 0 then
-    return hours / crafting_speed
-  end
-  return hours
+
+  -- The current status and speed represent the interval since this machine's
+  -- last visit. Even an idle sample consumes its interval. Older saves with
+  -- no timestamp start here, without claiming any time before this visit.
+  local previous = entity_info.last_checked_tick or tick
+  entity_info.last_checked_tick = tick
+  if tick <= previous then return 0 end
+  return (tick - previous) / ticks_per_hour * progression.machine_rate(entity)
 end
 
 return progression

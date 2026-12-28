@@ -268,7 +268,7 @@ local function compare_arrivals(layout, elapsed)
   end
 end
 
--- Use another craft after the belt checks so the same pad can be tested in
+-- Use another working sample after the belt checks so the same pad can be tested in
 -- both read-contents and set-requests modes. Leave the attached bays in place.
 local function circuit_requests_tick(layout, pass)
   local elapsed = game.tick - layout.request_start
@@ -278,7 +278,7 @@ local function circuit_requests_tick(layout, pass)
     remote.call("qc-test", "prevent_first_upgrade", at("cargo-bay", 10, 4))
     remote.call("qc-test", "prevent_first_upgrade", at("landing-pad-unloading-bay", 16, -2))
     layout.producer.disabled_by_script = false
-  elseif not layout.producer.disabled_by_script and layout.producer.products_finished >= 2 then
+  elseif not layout.producer.disabled_by_script and remote.call("qc-test", "snapshot", layout.producer).meter > 0 then
     layout.producer.disabled_by_script = true
   end
   if elapsed <= 60 then entity_settings.verify_circuit_requests(at, elapsed, 58) end
@@ -321,8 +321,8 @@ function infrastructure.tick(producer, pass)
     return
   end
 
-  -- Stop after one real craft. Plates are already moving during replacement.
-  if not layout.producer.disabled_by_script and layout.producer.products_finished > 0 then
+  -- Allow exactly one payout so each control only sees its seeded first roll.
+  if not layout.producer.disabled_by_script and remote.call("qc-test", "snapshot", layout.producer).meter > 0 then
     layout.producer.disabled_by_script = true
   end
   local elapsed = game.tick - layout.started
@@ -335,7 +335,7 @@ function infrastructure.tick(producer, pass)
     layout.mixed = mixed
   end
   if elapsed == 60 then
-    check(layout.producer.products_finished == 1, "expected one craft")
+    check(layout.producer.disabled_by_script, "expected a working sample")
     verify_upgrades()
     pass("infrastructure")
     entity_settings.verify(at, "after")

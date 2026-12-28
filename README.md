@@ -4,11 +4,7 @@ A Factorio mod that adds a chance for machines to upgrade in quality as they wor
 
 ## How It Works
 
-Quality Control will attempt to upgrade machines based on how hard they are working. The mod tracks actual manufacturing hours by accounting for recipe duration, ensuring fair progression - an assembler making gears will advance at the same rate as one making science packs.
-
-The default configuration retains the gacha spirit of Factorio's quality mechanic; machines have a chance to upgrade when the hours worked threshold is met; if the upgrade fails then its quality will stay stable until the next threshold of hours worked is passed.
-
-The mod is highly configurable so that it's impact on gameplay can be tuned to your liking.
+Quality Control periodically checks which machines are working. By default, an assembler making gears and one making science packs earn upgrade credits at the same rate while working. Each credit gives a base 3% chance to upgrade, and even a fraction of a credit gives a chance.
 
 ## Key Features
 
@@ -17,16 +13,14 @@ The mod is highly configurable so that it's impact on gameplay can be tuned to y
 The mod tracks two categories of entities with different quality management approaches:
 
 **Primary Entities** (control.lua):
-- Assembling machines and furnaces
-- Track exact manufacturing hours based on items produced × recipe duration
-- Quality upgrade attempts are based on accumulated work time
-- Each machine independently tracks its progress toward the next attempt
+- Assembling machines, furnaces and rocket silos earn credits from sampled working time.
+- Turrets earn credits from damage dealt. They contribute to surface progression only if enabled in startup settings.
 
 **Secondary Entities** (control.lua):
 - Entities that don't have a way to measure amount of work completed
 - Infrastructure: mining drills, labs, inserters, pumps, radar, roboports
 - Power: electric poles, solar panels, accumulators, generators, reactors
-- Defense: turrets, walls, gates
+- Defense: walls, gates
 - Logic: combinators, display panels, beacons, speakers
 - Space Age: lightning rods, asteroid collectors, thrusters
 
@@ -49,31 +43,32 @@ Either end of an underground belt can trigger an upgrade. Factorio upgrades both
 
 Enabling belts or pipes can add many entities to the processing queue. In a small Factorio 2.1.17 test, items crossed mixed-quality belts and the straight belt merged back into one internal transport line per lane after replacement. Mixed-quality pipes shared one fluid segment. Large-base performance is untested. Feedback is welcome, especially with before-and-after UPS measurements.
 
-### Manufacturing Hours
+### Working time and crafting speed
 
-The core metric for quality progression:
+Each machine starts its clock when tracking begins. On each visit the mod checks Factorio's **Working** status. A working machine earns credit for the game ticks since its previous visit. An idle machine earns zero, and both start a new interval. Recipe changes, finished products and productivity bonuses have no direct effect.
 
 ```
-Manufacturing Hours = (Items Produced × Recipe Duration) / 3600
+Credits = (Elapsed ticks / 216,000) × Speed multiplier / Work hours per credit
 ```
 
-This approach ensures fairness:
-- Fast recipes (e.g., gears at 0.5s) and slow recipes (e.g., science at 30s) progress equally when running continuously
-- Machines with speed modules accumulate hours faster, reflecting their increased throughput
-- Idle machines don't progress toward quality changes
+Choose **Mod settings → Startup → Crafting Speed Scaling** to change the multiplier. This replaces the old checkbox. The new setting starts at **None** even if you previously enabled the checkbox.
 
-The system tracks the delta between checks, allowing machines to accumulate multiple threshold crossings if left running for extended periods.
+| Setting | Speed 1 | Speed 4 | Speed 64 |
+| --- | ---: | ---: | ---: |
+| None (default) | 1× | 1× | 1× |
+| Cube root | 1× | 1.59× | 4× |
+| Square root | 1× | 2× | 8× |
+| Linear | 1× | 4× | 64× |
+
+The multiplier has no cap. With scaling enabled, crafting speeds below 1 slow progression. The same multiplier affects the machine's contribution to the surface meter.
+
+Checks sample the current status and speed for the whole interval. This can miss short bursts of activity or give a brief burst credit for an entire interval. More frequent checks give a finer estimate. An existing machine starts fresh when tracking is rebuilt, with no bonus for products made before the scan.
 
 ### Chance-Based Changes
 
-When a machine reaches the hours worked threshold, an upgrade attempt occurs (scripts/core.lua):
+Each eligible machine gets one roll per visit with positive credits. The chance is its current percentage multiplied by the credits earned on that visit. For example, at 3% per credit and one work hour per credit, a 15-minute interval gives a working speed-4 assembler a 0.75% chance with **None** or 1.5% with **Square root**.
 
-1. A random roll (0-100) is compared against the configured percentage chance
-2. If successful, the machine is replaced with the same type at the new quality level
-3. Module quality changes depend on the `change-modules-with-entity` setting (see Module Upgrading section)
-4. Failed attempts don't reset progress - the machine continues accumulating hours
-
-This maintains Factorio's "gacha" spirit while providing predictable progression over time.
+A roll at 100% or higher always succeeds. Changing the interval preserves total credits for steady work at a constant speed. One large roll and several smaller rolls can still have different overall odds, especially at high rates.
 
 ### Chance Accumulation
 
@@ -81,29 +76,29 @@ Optional system to ensure fairness over time (scripts/core.lua):
 
 After each failed quality upgrade attempt, the chance increases by:
 ```
-New Chance = Current Chance + (Base Chance × Accumulation Rate)
+New Chance = Current Chance + (Base Chance × Accumulation Rate × Credits spent)
 ```
 
 Accumulation rates:
 - **None (0%)**: Pure randomness, no accumulation
-- **Low (20%)**: Adds 20% of base chance per failure
-- **Medium (50%)**: Adds 50% of base chance per failure
-- **High (100%)**: Doubles the base chance per failure
+- **Low (20%, default)** adds 20% of the base chance per failed credit
+- **Medium (50%)** adds 50% of the base chance per failed credit
+- **High (100%)** adds the full base chance per failed credit
 
-Example with 10% base chance and Medium accumulation:
+With 10% base chance, Medium accumulation and one credit per visit, the chances are
 - Attempt 1: 10% chance
 - Attempt 2: 15% chance (10% + 5%)
 - Attempt 3: 20% chance (15% + 5%)
 
 ### Cost Scaling
 
-Higher quality levels require more manufacturing hours (scripts/core.lua):
+The optional cost increase raises the work hours per credit at higher qualities.
 
 ```
 Required Hours = Base Hours × (1 + Cost Scaling Factor)^Quality Level
 ```
 
-With a 0.5 cost scaling factor and 1 base hours:
+For a 50% cost increase and 10 base hours, the costs are
 - Normal → Uncommon: 10 hours
 - Uncommon → Rare: 15 hours (10 × 1.5)
 - Rare → Epic: 22.5 hours (10 × 1.5²)
@@ -186,10 +181,9 @@ occur; tracking and summary totals currently cover the player force only.
 **Hotkey Inspection** (Ctrl+Shift+Q) (scripts/core.lua):
 Select any tracked entity and press the hotkey to see:
 - Current quality level and entity name
-- Total quality change attempts
-- Current success chance (including accumulation bonus)
-- Manufacturing hours accumulated vs. required
-- Progress percentage to next attempt
+- Current chance per credit, including any failure bonus
+- Current credits per game hour for assemblers, furnaces and rocket silos, including those at their upgrade limit
+- Credits waiting on the surface meter for eligible secondary entities
 
 **Console Command** (control.lua):
 ```
@@ -206,17 +200,18 @@ The mod also automatically reinitializes if it detects corruption in the trackin
 
 All settings are configurable at game startup:
 
-- **Manufacturing Hours for Change**: Base hours required before a quality change (0.001 - 1000 hours)
-- **Percentage Chance**: Likelihood of quality change when hours are met (0.0001% - 100%)
+- **Work Hours per Upgrade Credit** sets the base hours per credit (0.001–1000 hours)
+- **Crafting Speed Scaling** chooses None, Cube root, Square root or Linear
+- **Percentage Chance of Change** sets the base chance per credit (0.0001%–100%)
 - **Cost Increases per Quality Level**: Compounds the hour requirement at higher quality levels
 - **Chance Accumulation Rate**: How much the chance increases after failed attempts (None/Low/Medium/High)
 - **Secondary Progression Rate**: Percentage of the average primary entity's pace that secondary entities receive; changeable mid-game (0% - 100,000%)
-- **Check Frequency**: How often to scan machines (1 - 3600 seconds)
+- **Batch settings** control the number of entities processed and the ticks between batches
 - **Alert Settings**: Toggle console messages and/or map pings for quality changes
 
 ## Performance
 
-A late game base doing 1,000 spm can have ~100,000 units. At the default rate of 10 units per tick, it would take about 3 minutes to check everything. If a unit has passed several thresholds between checks it's fine; no progress will be lost. All the attempted upgrades it has earned will be applied at once. So a fast machine can be upgraded multiple times in a single pass.
+A late game base doing 1,000 spm can have ~100,000 units. At the default rate of 10 units per tick, it would take about 3 minutes to check everything. Each machine uses the actual game time between its own visits, even when the queue size or batch settings change.
 
 Some test results on an m2 mac:
 
@@ -239,7 +234,7 @@ The mod tracks two types of entities: primary entities (assemblers, furnaces, ro
 
 Each surface has a cumulative progression meter that records the total upgrade credits the *average* primary entity on that surface has earned, ever. When a primary entity is processed, its newly earned credits divided by the surface's primary count are added to the meter. Each secondary entity remembers the meter reading from its last visit, and it works like an electricity meter: the entity earns the difference between the current reading and its last one, then updates its bookmark. Reading the meter more or less often never changes the total earned.
 
-Example: 4 assemblers each earn 0.05 credits over an hour, so the surface meter rises from 5.00 to 5.20. An inserter visited once that hour reads a delta of 0.20 credits; an inserter visited four times reads 0.05 credits four times. Same total either way, and it stays the same whether the surface has ten inserters or ten thousand.
+If four assemblers each earn 0.20 credits over an hour, each contributes 0.05 to the average. The surface meter rises from 5.00 to 5.20. An inserter visited once that hour receives 0.20 credits. An inserter visited four times receives the same total, whether the surface has ten inserters or ten thousand.
 
 A few consequences of this design:
 

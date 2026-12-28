@@ -198,7 +198,7 @@ local function migrate_upgrade_limits_to_runtime_settings()
   end
 end
 
--- Primary entity types for determining manufacturing hours logic
+-- Primary entities earn credits from working time or damage dealt.
 local primary_entity_types = {
   "assembling-machine", "furnace", "rocket-silo",
   "turret", "ammo-turret", "electric-turret", "fluid-turret", "artillery-turret"
@@ -258,7 +258,7 @@ local function build_and_store_config()
 
   local settings_data = {}
   settings_data.manufacturing_hours_for_change = settings.startup["manufacturing-hours-for-change"].value
-  settings_data.crafting_speed_affects_progression = settings.startup["crafting-speed-affects-progression"].value
+  settings_data.crafting_speed_scaling = settings.startup["crafting-speed-scaling"].value
   settings_data.quality_increase_cost = settings.startup["quality-increase-cost"].value / 100
   settings_data.base_percentage_chance = settings.startup["percentage-chance-of-change"].value
   settings_data.change_modules_with_entity = settings.startup["change-modules-with-entity"].value

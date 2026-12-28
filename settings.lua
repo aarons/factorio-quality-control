@@ -21,10 +21,11 @@ data:extend({
         order = "a-1"
     },
     {
-        type = "bool-setting",
-        name = "crafting-speed-affects-progression",
+        type = "string-setting",
+        name = "crafting-speed-scaling",
         setting_type = "startup",
-        default_value = false,
+        default_value = "none",
+        allowed_values = {"none", "cube-root", "square-root", "linear"},
         order = "a-1a"
     },
     {

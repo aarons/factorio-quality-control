@@ -16,11 +16,6 @@ local notifications = {}
 -- Aggregate notification throttling (5 minutes = 18000 ticks)
 local cooldown_ticks = 18000
 
-local turret_types = {
-  ["turret"] = true, ["ammo-turret"] = true, ["electric-turret"] = true,
-  ["fluid-turret"] = true, ["artillery-turret"] = true,
-}
-
 -- Calculate total credits spent on upgrade attempts based on current chance_to_change
 -- Returns the equivalent number of credits that have been used in failed upgrade attempts
 local function calculate_credits_spent_on_attempts(entity_info)
@@ -183,25 +178,6 @@ local function append_module_info(info_parts, entity, entity_info)
   end
 end
 
--- TODO: cool feature idea
--- Estimated time until next attempt: 3 minutes, 12 seconds
-    -- calculated by dividing total_tracked_entities / entities per tick / ticks per second - take into account batch process percentage complete / position in batch
-
--- Primary entity that can still upgrade notification example:
--- Assembler 1 - Uncommon Quality
--- The next credit provides a 12.35% chance of upgrade
--- Credits earned for upgrade attempts: 11.38
-
--- Primary entity that is at max quality notification:
--- Assembler 1 - Legendary Quality
--- This entity is at max quality.
--- Credits earned for upgrade attempts: 11.38
-
--- Secondary entity notification format:
--- Bulk inserter - Normal quality
--- The next credit provides a 1.35% chance of upgrade
--- Credits used on upgrade attempts so far: 0.02
-
 function notifications.show_entity_quality_info(player, get_entity_info)
   local selected_entity = player.selected
 
@@ -229,45 +205,42 @@ function notifications.show_entity_quality_info(player, get_entity_info)
     table.insert(info_parts, {"quality-control.entity-not-tracked-reason", entity_info})
   else
     -- Normal entity_info table - show tracking data
-    local is_primary_type = entity_info.is_primary
-    local is_turret = turret_types[selected_entity.type] or false
     local is_enabled = storage.config.can_attempt_quality_change[selected_entity.type]
     local limit = storage.config.upgrade_limit_levels[selected_entity.type]
     local can_change_quality = quality_selector.has_upgrade_path(selected_entity.quality.name)
       and (not limit or selected_entity.quality.level < limit - 1)
 
-    -- Primary entities earn credits from their total manufacturing hours; secondary
-    -- entities have whatever their surface meter shows since their last reading
-    local credits_earned = 0
-    if is_primary_type then
-      local hours_needed = storage.quality_multipliers[selected_entity.quality.level]
-      local current_hours = progression.get_manufacturing_hours(selected_entity, is_turret)
-      local progression_hours = progression.to_progression_hours(current_hours, selected_entity, is_turret)
-      credits_earned = progression_hours / hours_needed
-    end
-
-    local credits_available = 0
-    if not is_primary_type then
-      local meter = storage.surface_meters[entity_info.surface_index] or 0
-      local rate_multiplier = settings.global["secondary-progression-rate"].value / 100
-      credits_available = (meter - entity_info.last_seen_meter) * rate_multiplier
-    end
-
-    local credits_spent = calculate_credits_spent_on_attempts(entity_info)
-
     if is_enabled and can_change_quality then
       table.insert(info_parts, {"quality-control.next-chance-to-change", string.format("%.2f", math.min(100, entity_info.chance_to_change))})
-      if not is_primary_type then
+      if not entity_info.is_primary then
+        local meter = storage.surface_meters[entity_info.surface_index] or 0
+        local rate_multiplier = settings.global["secondary-progression-rate"].value / 100
+        local credits_available = (meter - entity_info.last_seen_meter) * rate_multiplier
         table.insert(info_parts, {"quality-control.credits-available", format_number_with_commas(credits_available, 2)})
       end
-      table.insert(info_parts, {"quality-control.credits-used", format_number_with_commas(credits_spent, 2)})
+      if storage.config.settings_data.accumulation_percentage > 0 then
+        local credits_spent = calculate_credits_spent_on_attempts(entity_info)
+        table.insert(info_parts, {"quality-control.credits-used", format_number_with_commas(credits_spent, 2)})
+      end
     elseif is_enabled then
-      -- For entities that cannot change quality but are still generating credits
       table.insert(info_parts, {"quality-control.entity-at-quality-limit"})
-      table.insert(info_parts, {"quality-control.credits-earned", format_number_with_commas(credits_earned, 2)})
+      if entity_info.is_turret then
+        local hours_needed = storage.quality_multipliers[selected_entity.quality.level]
+        local credits_earned = progression.turret_hours(selected_entity) / hours_needed
+        table.insert(info_parts, {"quality-control.credits-earned", format_number_with_commas(credits_earned, 2)})
+      end
     else
       -- entity is not enabled for quality control tracking
       table.insert(info_parts, {"quality-control.entity-type-disabled"})
+    end
+
+    -- Even capped machines keep contributing to their surface.
+    if entity_info.is_primary and not entity_info.is_turret then
+      local rate = 0
+      if not selected_entity.to_be_deconstructed() and not selected_entity.to_be_upgraded() then
+        rate = progression.machine_rate(selected_entity) / storage.quality_multipliers[selected_entity.quality.level]
+      end
+      table.insert(info_parts, {"quality-control.machine-credit-rate", string.format("%.4g", rate)})
     end
   end
 
