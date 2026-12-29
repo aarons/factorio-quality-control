@@ -10,7 +10,7 @@ Nearly all entity types are supported:
 
 - Manufacturing: assembling machines, furnaces, rocket silos
 - Producers: mining drills, agriculture towers, water pumps
-- Power: electric poles, solar panels, accumulators, generators, reactors, boilers, heat pipes, power switches, lightning rods
+- Power: electric poles, solar panels, accumulators, generators (including fusion and modded burner generators), reactors, boilers, heat pipes, power switches, lightning rods
 - Combat: turrets, artillery turrets, walls, gates, radar
 - Logistics: inserters, beacons, roboports
 - Space Age: asteroid collectors, thrusters
@@ -36,7 +36,7 @@ Higher rates shorten the average wait. At 200% a machine averages one upgrade ev
 ---
 Quality Control 3.0 moves all Startup options to the **Map** tab. Saving these choices with each map makes it easier to preserve them when options change. Existing saves keep their module mode, hidden quality choices, turret settings and upgrade limits.
 
-The mod automatically converts your old chance and earned bonuses to hourly rates. For example, 6% over two hours becomes 3% per hour. Independent module slots keep their converted bonuses too. Your chance improvement choice carries over. Future bonuses use the new hourly rate.
+The mod automatically converts your old chance and earned bonuses to hourly rates. For example, 6% over two hours becomes 3% per hour. Independent module slots keep their converted bonuses too.
 
 Difficulty rounds down to the nearest preset. For example, 350% becomes **Very high (+200%)**. The old crafting speed checkbox becomes **Linear** when enabled and **None** when disabled.
 
@@ -110,7 +110,7 @@ In general, this mod avoids altering hidden or indestructible entities in the ga
 
 **Optional upgrades**
 
-Belts, pipes, storage tanks, chests, cargo landing pads and bays, train stops and signals, combinators, display panels, programmable speakers and burner generators start disabled. Selector combinators and display panels share the existing combinator upgrade limit. In Mod settings → Map, raise a group's upgrade limit above Common to try it. Factorio upgrades both ends of a connected underground belt together.
+Belts, pipes, storage tanks, chests, cargo landing pads and bays, train stops and signals, combinators, display panels and programmable speakers start disabled. Selector combinators and display panels share the existing combinator upgrade limit. In Mod settings → Map, raise a group's upgrade limit above Common to try it. Factorio upgrades both ends of a connected underground belt together.
 
 Mixed-quality belts and pipes haven't been tested on large bases. Tracking all those segments can increase the time between checks. Feedback is welcome!
 

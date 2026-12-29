@@ -125,13 +125,12 @@ function infrastructure.start(surface)
   local station, panel = entity_settings.setup(build, target, pad, unchanged)
   target("rail-signal", -12.5, 6.5)
   target("rail-chain-signal", -10.5, 6.5)
-  local generator = target("burner-generator", -18, 0)
   layout.mine = build("land-mine", 7.5, 8.5)
   layout.track = build("straight-rail", -21, -3)
   layout.groups = {
     {"belts", layout.start}, {"pipes", layout.inlet}, {"storage-tanks", layout.tank},
     {"containers", chest}, {"cargo", pad}, {"train-stops-and-signals", station},
-    {"combinators-and-speakers", panel}, {"burner-generators", generator},
+    {"combinators-and-speakers", panel},
   }
   for _, group in ipairs(layout.groups) do
     check(settings.global["upgrade-limit-" .. group[1]].value == "common", group[1] .. " enabled by default")
@@ -139,6 +138,13 @@ function infrastructure.start(surface)
   for _, entry in ipairs(layout.targets) do
     check(not tracked(entry.entity), entry.name .. " tracked by default")
   end
+
+  -- Burner generators share the existing limit, which starts enabled.
+  local generator = target("burner-generator", -18, 0)
+  check(settings.global["upgrade-limit-generators"].value == "unlimited", "generator default changed")
+  check(tracked(generator), "burner generator not tracked by default")
+  remote.call("qc-test", "set_limit", "generators", "common")
+  table.insert(layout.groups, 1, {"generators", generator})
 end
 
 local function send_items()
@@ -306,6 +312,7 @@ function infrastructure.tick(producer, pass)
     layout.step = layout.step + 1
     local group = layout.groups[layout.step]
     if group then
+      check(not tracked(group[2]), "Common did not disable " .. group[1])
       remote.call("qc-test", "set_limit", group[1], group[1] == "belts" and "rare" or "uncommon")
     end
     return

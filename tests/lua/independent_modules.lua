@@ -931,6 +931,26 @@ function tests.hourly_migration()
   end
 end
 
+function tests.migrated_bonus_growth()
+  -- Equivalent chance/time pairs should all give 3% per hour with Low unchanged.
+  for _, hours in ipairs({0.5, 1, 2}) do
+    local callbacks = configuration_fixture()
+    legacy_settings(3 * hours, hours)
+    local machine = host("assembling-machine", "normal", {stack("normal")})
+    callbacks.entities = {machine}
+    callbacks.upgrade("2.5.1")
+    equal(settings.global[rate_setting].value, 3)
+    equal(settings.global[accumulation_setting].value, "low")
+    equal(storage.config.settings_data.accumulation_percentage, 20)
+
+    game.tick = ticks_per_hour
+    core.batch_process_entities()
+    local info = storage.quality_control_entities[machine.unit_number]
+    near(info.failure_bonus, 0.6)
+    near(info.module_failure_bonuses[1], 0.6)
+  end
+end
+
 function tests.migrated_progress()
   local callbacks = configuration_fixture()
   local previous = legacy_settings(6, 2)

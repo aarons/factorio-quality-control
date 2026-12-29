@@ -2,49 +2,46 @@
 Version: 3.0.0
 Date: 29. 12. 2026
   Major Features:
+    - Consolidated some settings to improve clarity and usability.
     - All Startup options moved to Settings → Mod settings → Map.
       The default Map settings for new games can now be managed from Factorio's main menu.
       This allows the mod to preserve a players selections when settings are changed
-      or consolidated.
-    - Upgrade rate used to have independent settings for a numerator and denominator. This
+      or consolidated by mod updates.
+    - Upgrade chances used to have independent settings for the numerator and denominator. This
       made the settings more complex than needed, and it is now consolidated into a single
       percentage per hour. The original range of values are still achieveable, and all
       existing settings have been preserved and converted. It should have no noticeable
       impact on existing playthroughs.
-    - All remaining entity types have been added as potential upgrade targets:
-      Belts, pipes, storage tanks, chests, train stops, and burner generators.
-      All start disabled. Raise a group's limit above Common to enable it.
+    - Six new groups can upgrade with factory activity. They cover belts, pipes, storage
+      tanks, chests, cargo landing pads and bays, and train stops and signals.
+      All six of the new entity types are disabled by default.
   Features:
-    - Belt upgrades include splitters, loaders and underground belts. Either end of an
-      underground belt can upgrade the pair. Both ends keep at least the higher quality,
-      even when one end is already above the limit. Pipe upgrades include valves and
-      underground pipes.
-    - Selector combinators and display panels now use the combinator and speaker limit.
-      They start upgrading automatically if you already enabled combinator upgrades.
-    - Choose how crafting speed affects upgrades. None keeps a steady pace. Cube root,
-      Square root and Linear give faster machines progressively larger bonuses.
-    - Choose a difficulty preset to increase the work required at each quality level.
-      None keeps all levels equally fast. The other presets range from +10% to +1,000%.
-    - Turrets follow factory activity by default in new games. Choose Damage to let each
-      turret upgrade from its own damage even when production stops.
-    - Press Ctrl+Shift+Q to see hourly rates and bonuses from failed upgrades for a machine
-      and its independent modules. Changing the rate or bonus setting keeps earned bonuses.
-  Changes:
-    - Existing saves convert automatically. A 6% chance over two hours becomes 3% per hour.
-      Earned bonuses convert the same way. New bonuses can build up at a different pace
-      if you used a time setting other than one hour.
-    - Difficulty rounds down to the nearest preset. For example, 350% becomes 200%.
-      The old crafting speed checkbox becomes Linear when enabled and None when disabled.
-    - Saves that used turret damage keep Damage, custom damage thresholds and upgrade limits.
-      Combat no longer advances other buildings, even with Turrets Contribute Credits enabled
-      in the old save.
-    - Removed Secondary Progression Rate. Infrastructure now follows average production on
-      its surface. A previous setting of 0% no longer pauses infrastructure upgrades.
+    - Burner generators added by mods are now included in the Generators group.
+    - Belt upgrades include splitters, underground belts, and compatible modded loaders.
+      An underground belt upgrade will cover both ends as a pair (if it has a pair).
+    - Pipe upgrades also include valves and underground pipes.
+    - Selector combinators and display panels are now included in the combinator
+      and speaker category. They will start upgrading if you already have combinator upgrades enabled.
+    - Crafting speed's impact on upgrades is now configurable. The default setting is
+      None, which keeps a steady upgrade rate throughout early and late game regardless of crafting speed
+      bonuses. Linear is the equivalent of enabling the old feature.
+      Cube root and Square root allow crafting speed to have smaller impacts on upgrades.
+    - Added quality difficulty presets to replace the freeform custom percentage field.
+      Custom values were mapped to the nearest available preset (rounded down).
+      So upgrades may happen slighly faster if you had a value above one of the presets.
+      For example, 350% freeform will map to the 200% preset.
+      Ranges from 0% to +1,000%
+    - The default behavior for turret upgrades was switched to be based on factory activity.
+      Damage can still be selected as the primary upgrade driver for turrets.
+      Current settings were preserved.
+  Balancing:
+    - Removed the option for turret damage to contribute to other factory upgrades. It felt
+      too out of character with the rest of the mod.
+    - Removed the "secondary progression rate" setting - it's too low level of a detail and
+      balancing is difficult. Secondary entities now follow the average production rate
+      on their given surface.
   Optimizations:
-    - Checks now vary by up to three ticks between passes to sample different parts of a
-      machine's work cycle.
-    - Enabling belts or pipes can increase the time between checks. Mixed-quality belts
-      and pipes have yet to be tested on large bases.
+    - Improved performance by lowering UPS impact by about 30%
 ---------------------------------------------------------------------------------------------------
 Version: 2.5.1
 Date: 31. 10. 2026

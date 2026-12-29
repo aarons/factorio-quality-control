@@ -242,7 +242,6 @@ local upgrade_limit_settings = {
     {name = "upgrade-limit-beacons", default = "unlimited", order = "d-04"},
     {name = "upgrade-limit-belts", default = "common", order = "d-04a"},
     {name = "upgrade-limit-boilers", default = "unlimited", order = "d-05"},
-    {name = "upgrade-limit-burner-generators", default = "common", order = "d-05a"},
     {name = "upgrade-limit-cargo", default = "common", order = "d-05b"},
     {name = "upgrade-limit-combinators-and-speakers", default = "common", order = "d-06"},
     {name = "upgrade-limit-containers", default = "common", order = "d-06a"},

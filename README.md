@@ -88,7 +88,7 @@ Quality Control converts your previous settings automatically, once per save. It
 
 For example, a machine set to 6% every two hours starts at 3% per hour. If it had reached 7.2%, it now has 3.6% per hour.
 
-Difficulty scaling rounds down to the nearest preset. For example, 350% becomes **Very high (+200%)**. Your chance improvement choice carries over. Future bonuses use the new hourly rate, so they can build up at a different pace if you used a time setting other than one hour. The old crafting speed checkbox becomes **Linear** if enabled or **None** if disabled.
+Difficulty scaling rounds down to the nearest preset. For example, 350% becomes **Very high (+200%)**. The old crafting speed checkbox becomes **Linear** if enabled or **None** if disabled.
 
 For saves from before the checkbox, the mod matches how those versions counted work. Versions that counted finished recipes use **Linear**. The version that stored the interval in minutes uses **None** and converts that interval once during import. For example, 180 minutes counts as three hours. Very early saves without stored settings use the selected Map defaults.
 
@@ -100,7 +100,7 @@ Each existing player gets a one-time message about the new Map settings, includi
 
 - Manufacturing: assembling machines, furnaces, rocket silos
 - Infrastructure: mining drills, labs, inserters, pumps, radar, roboports
-- Power: electric poles, solar panels, accumulators, generators, reactors
+- Power: electric poles, solar panels, accumulators, generators (including fusion and modded burner generators), reactors
 - Defense: turrets, walls, gates
 - Logic: combinators, display panels, beacons, speakers
 - Space Age: lightning rods, asteroid collectors, thrusters
@@ -129,7 +129,6 @@ In **Mod settings → Map**, raise a group's upgrade limit above **Common** to e
 - Cargo landing pads, cargo bays and unloading bays
 - Train stops and signals
 - Combinators (including selectors), display panels and programmable speakers
-- Burner generators added by mods
 
 Either end of an underground belt can trigger an upgrade. Factorio upgrades both ends to the higher of the rolled quality and the other end's current quality. This lets a lower-quality end catch up even when its partner is already above the belt limit. Pending player orders take priority. Tiles, flooring, rail track and land mines stay outside the upgrade system.
 
