@@ -19,6 +19,8 @@ import zipfile
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tests/factorio"
+PREVIOUS_RELEASE = "64255699cae4de5ffd4882daac2e67a31127d204"  # 2.5.1
+RUNTIME_FILES = ("info.json", "control.lua", "data.lua", "settings.lua", "scripts", "migrations", "locale")
 PREFIX = "QC_TEST "
 CASES = ("capped_host", "capacity", "late_insert", "turrets", "earned_reload", "upgrade_sounds",
          "infrastructure", "entity_settings", "circuit_connections", "mixed_pipes", "mixed_belts")
@@ -94,15 +96,23 @@ def save_checkpoint(command, path, checkpoint, timeout):
             process.stdin.close()
 
 
-def prepare_workspace(root, data, space_age=False):
-    info = json.loads((REPO / "info.json").read_text())
-    mod = root / "mods" / f"{info['name']}_{info['version']}"
-    mod.mkdir(parents=True)
+def install_mod(root, previous=False):
     # Explicit runtime inputs keep tests, local dependencies, and private files out.
-    for name in ("info.json", "control.lua", "data.lua", "settings.lua"):
-        shutil.copy2(REPO / name, mod / name)
-    for name in ("scripts", "migrations", "locale"):
-        shutil.copytree(REPO / name, mod / name)
+    if previous:
+        archive = root / "previous.zip"
+        subprocess.run(["git", "-C", str(REPO), "archive", "--format=zip", "-o", str(archive),
+                        PREVIOUS_RELEASE, "--", *RUNTIME_FILES], check=True)
+        with zipfile.ZipFile(archive) as release:
+            info = json.loads(release.read("info.json"))
+            mod = root / "mods" / f"{info['name']}_{info['version']}"
+            release.extractall(mod)
+    else:
+        info = json.loads((REPO / "info.json").read_text())
+        mod = root / "mods" / f"{info['name']}_{info['version']}"
+        mod.mkdir(parents=True)
+        for name in RUNTIME_FILES:
+            copy = shutil.copytree if (REPO / name).is_dir() else shutil.copy2
+            copy(REPO / name, mod / name)
 
     # All instrumentation is confined to this disposable copy. No production
     # event handler, API object, RNG, or processing function is replaced.
@@ -116,7 +126,13 @@ def prepare_workspace(root, data, space_age=False):
         raise RuntimeError("Cannot expose inspection helper: notifications.lua return changed")
     notifications.write_text(source.replace(
         anchor, "notifications.test_append_module_info = append_module_info\n" + anchor))
+    return mod
 
+
+def prepare_workspace(root, data, space_age=False, migration=False):
+    root.mkdir(parents=True, exist_ok=True)
+    mod = install_mod(root, previous=migration)
+    info = json.loads((mod / "info.json").read_text())
     fixture_name = "quality-control-test"
     fixture = root / "mods" / f"{fixture_name}_0.1.0"
     fixture.mkdir()
@@ -125,9 +141,13 @@ def prepare_workspace(root, data, space_age=False):
         "author": "Quality Control", "factorio_version": info["factorio_version"],
         "dependencies": [info["name"]],
     }))
-    for name in ("control.lua", "infrastructure.lua", "entity_settings.lua",
-                 "data-final-fixes.lua", "settings-final-fixes.lua"):
-        shutil.copy2(FIXTURES / name, fixture / name)
+    if migration:
+        shutil.copy2(FIXTURES / "migration.lua", fixture / "control.lua")
+        shutil.copy2(FIXTURES / "migration-settings.lua", fixture / "settings-final-fixes.lua")
+    else:
+        for name in ("control.lua", "infrastructure.lua", "entity_settings.lua",
+                     "data-final-fixes.lua", "settings-final-fixes.lua"):
+            shutil.copy2(FIXTURES / name, fixture / name)
     enabled = {"base", "quality", info["name"], fixture_name}
     builtins = {json.loads(p.read_text())["name"] for p in data.glob("*/info.json")
                 if p.parent.name != "core"}
@@ -155,6 +175,62 @@ def prepare_workspace(root, data, space_age=False):
         "game_password": os.urandom(16).hex(),
     })
     (root / "server.json").write_text(json.dumps(server))
+    return mod
+
+
+def factorio_command(root, executable):
+    return [str(executable), "--config", str(root / "config.ini"), "--mod-directory", str(root / "mods")]
+
+
+def create_save(root, command, timeout):
+    initial = root / "initial.zip"
+    run_bounded(command + ["--create", str(initial), "--map-gen-seed", "12345"],
+                root / "create.log", timeout)
+    return initial
+
+
+def server_command(root, command, save):
+    return command + ["--start-server", str(save), "--server-settings", str(root / "server.json"),
+                      "--bind", "127.0.0.1", "--port", "0"]
+
+
+def check_map_defaults(root, command, timeout):
+    # Factorio wrote the fixture preferences to its own mod-settings.dat.
+    # Restore the shipped prototypes and create another game. Its selected
+    # Map settings can now come only from the saved preferences.
+    if not (root / "mods/mod-settings.dat").is_file():
+        raise RuntimeError(f"Factorio did not save mod settings in {root}")
+    overrides = root / "mods/quality-control-test_0.1.0/settings-final-fixes.lua"
+    temporary = overrides.rename(root / overrides.name)
+    try:
+        log = run_bounded(command + ["--create", str(root / "defaults.zip"), "--map-gen-seed", "12345"],
+                          root / "defaults.log", timeout, ["QC_TEST PASS map_defaults"])
+    finally:
+        temporary.rename(overrides)
+    print("\n".join(line for line in log.splitlines() if PREFIX in line))
+
+
+def run_migration(root, executable, data, args):
+    previous = prepare_workspace(root, data, space_age=args.space_age, migration=True)
+    command = factorio_command(root, executable)
+    initial = create_save(root, command, args.timeout)
+    legacy = root / "user/saves/qc-legacy.zip"
+    save_checkpoint(server_command(root, command, initial), root / "legacy.log", legacy, args.timeout)
+
+    # Leave only the candidate installed. The fixture mod and the save stay intact.
+    previous.rename(root / previous.name)
+    install_mod(root)
+    # A server saves back to its input file on shutdown. Keep the old save
+    # available to reproduce the exact same migration in this workspace.
+    upgrade_input = root / "upgrade-input.zip"
+    shutil.copy2(legacy, upgrade_input)
+    migrated = root / "user/saves/qc-migrated.zip"
+    save_checkpoint(server_command(root, command, upgrade_input), root / "upgrade.log", migrated, args.timeout)
+    upgrade_log = check_log(root / "upgrade.log", ["QC_TEST PASS migration"])
+    reload_log = run_bounded(command + [
+        "--benchmark", str(migrated), "--benchmark-ticks", "500", "--benchmark-runs", "1"],
+        root / "reload.log", args.timeout, ["QC_TEST PASS map_edits", "QC_TEST PASS migrated_reload"])
+    print("\n".join(line for line in (upgrade_log + reload_log).splitlines() if PREFIX in line))
 
 
 def main():
@@ -176,15 +252,11 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="quality-control-test-"))
     print(f"Test workspace and logs: {root}", flush=True)
     prepare_workspace(root, data, space_age=args.space_age)
-    command = [str(executable), "--config", str(root / "config.ini"),
-               "--mod-directory", str(root / "mods")]
-    initial = root / "initial.zip"
-    run_bounded(command + ["--create", str(initial), "--map-gen-seed", "12345"],
-                root / "create.log", args.timeout)
+    command = factorio_command(root, executable)
+    initial = create_save(root, command, args.timeout)
     checkpoint = root / "user/saves/qc-earned.zip"
-    first_log = save_checkpoint(command + [
-        "--start-server", str(initial), "--server-settings", str(root / "server.json"),
-        "--bind", "127.0.0.1", "--port", "0"], root / "progress.log", checkpoint, args.timeout)
+    first_log = save_checkpoint(server_command(root, command, initial),
+                                root / "progress.log", checkpoint, args.timeout)
     reload_log = run_bounded(command + [
         "--benchmark", str(checkpoint), "--benchmark-ticks", "1200",
         "--benchmark-runs", "1"], root / "reload.log", args.timeout,
@@ -195,6 +267,8 @@ def main():
         if f"QC_TEST PASS {case}" not in combined:
             raise RuntimeError(f"Missing passing case {case}; inspect {root}")
     print("\n".join(line for line in combined.splitlines() if PREFIX in line))
+    check_map_defaults(root, command, args.timeout)
+    run_migration(root / "migration", executable, data, args)
     return 0
 
 

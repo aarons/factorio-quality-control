@@ -403,7 +403,7 @@ function tests.working_samples()
   core.batch_process_entities()
   equal(random_calls, 0)
   equal(storage.surface_meters[1], nil)
-  equal(info.chance_to_change, 1)
+  equal(info.failure_bonus, 0)
 
   machine.suspended = false
   game.tick = game.tick + ticks_per_hour / 4
@@ -411,7 +411,7 @@ function tests.working_samples()
   core.batch_process_entities()
   core.batch_process_entities() -- A second visit on the same tick pays nothing.
   equal(random_calls, 1)
-  equal(info.chance_to_change, 1.25)
+  equal(info.failure_bonus, 0.25)
   equal(storage.surface_meters[1], 0.25)
 
   -- Moving to a new surface rebases the clock, as does a pre-update save
@@ -472,8 +472,8 @@ function tests.elapsed_time()
       core.batch_process_entities()
     end
     near(storage.surface_meters[1], 3)
-    near(info.chance_to_change, 4)
-    near(secondary.chance_to_change, 4)
+    near(info.failure_bonus, 3)
+    near(secondary.failure_bonus, 3)
     near(info.module_failure_bonuses[1], 3)
   end
 
@@ -531,7 +531,7 @@ local function check_turret_progression(behavior)
   game.tick = ticks_per_hour
   core.batch_process_entities()
   equal(random_calls, 0)
-  equal(firing.chance_to_change, damage_mode and 3 or 1)
+  equal(firing.failure_bonus, damage_mode and 2 or 0)
   equal(storage.surface_primary_counts[1], 1)
 
   -- Combat alone can only benefit the turret dealing the damage.
@@ -539,8 +539,8 @@ local function check_turret_progression(behavior)
   game.tick = game.tick + ticks_per_hour
   core.batch_process_entities()
   equal(random_calls, damage_mode and 1 or 0)
-  equal(firing.chance_to_change, damage_mode and 3.5 or 1)
-  equal(quiet.chance_to_change, 1)
+  equal(firing.failure_bonus, damage_mode and 2.5 or 0)
+  equal(quiet.failure_bonus, 0)
   equal(storage.surface_meters[1], nil)
 
   -- Half an hour of production overlaps a quarter hour of combat progress.
@@ -548,10 +548,10 @@ local function check_turret_progression(behavior)
   turret.damage_dealt = 99000
   game.tick = game.tick + ticks_per_hour / 2
   core.batch_process_entities()
-  equal(firing.chance_to_change, damage_mode and 3.75 or 1.5)
-  equal(quiet.chance_to_change, damage_mode and 1 or 1.5)
+  equal(firing.failure_bonus, damage_mode and 2.75 or 0.5)
+  equal(quiet.failure_bonus, damage_mode and 0 or 0.5)
   equal(storage.surface_meters[1], 0.5)
-  equal(inserter.chance_to_change, 1.5)
+  equal(inserter.failure_bonus, 0.5)
   equal(machine_info.module_failure_bonuses[1], 0.5)
 
   -- A moved turret can't claim work from another surface or its new home's past.
@@ -561,7 +561,7 @@ local function check_turret_progression(behavior)
   core.batch_process_entities()
   equal(storage.surface_primary_counts[1], 1)
   equal(storage.surface_primary_counts[2] or 0, 0)
-  equal(firing.chance_to_change, damage_mode and 3.75 or 1.5)
+  equal(firing.failure_bonus, damage_mode and 2.75 or 0.5)
   core.on_entity_destroyed({entity = turret})
   core.on_entity_destroyed({entity = quiet.entity})
   equal(storage.surface_primary_counts[1], 1)
@@ -589,7 +589,7 @@ function tests.turret_damage_chance()
     roll = sample
     core.batch_process_entities()
     equal(turret.replacement ~= nil, sample < 0.0025)
-    if not turret.replacement then equal(info.chance_to_change, 1.25) end
+    if not turret.replacement then equal(info.failure_bonus, 0.25) end
     equal(storage.surface_meters[1], nil)
   end
 end
@@ -620,13 +620,13 @@ function tests.turret_inspection()
     equal(inspection_values(inserter.entity)["quality-control.credits-available"], "0.75")
     -- Inspection doesn't spend the progress it displays.
     core.batch_process_entities()
-    equal(turret.chance_to_change, behavior == "damage" and 1.5 or 1.75)
-    equal(inserter.chance_to_change, 1.75)
+    equal(turret.failure_bonus, behavior == "damage" and 0.5 or 0.75)
+    equal(inserter.failure_bonus, 0.75)
   end
 end
 
 -- Load the shipped settings and capture the same callbacks Factorio calls when
--- opening a save after a mod update or a change to startup settings.
+-- opening a save after a mod update or changing a Map setting.
 local function configuration_fixture()
   reset()
   settings.startup, settings.global = {}, {}
@@ -643,29 +643,500 @@ local function configuration_fixture()
   end}
   dofile("settings.lua")
 
-  local callbacks = {}
-  defines.events = {}
-  commands = {add_command = function() end}
+  local callbacks = {entities = {}, scans = 0}
+  defines.events = setmetatable({}, {__index = function(_, name) return name end})
+  commands = {add_command = function(name, _, handler) callbacks[name] = handler end}
   script = {
-    on_init = function() end,
-    on_load = function(handler) callbacks.load = handler end,
+    mod_name = "quality-control",
+    on_init = function(handler) callbacks.init = handler end,
+    on_load = function(handler)
+      callbacks.load = function()
+        local active_game = game
+        game = nil -- Factorio makes game unavailable in on_load.
+        handler()
+        game = active_game
+      end
+    end,
     on_configuration_changed = function(handler) callbacks.rebuild = handler end,
-    on_event = function() end,
+    on_event = function(event, handler) callbacks[event] = handler end,
     on_nth_tick = function() end,
   }
   dofile("control.lua")
-  game.surfaces = {}
+  game.players[1].index, game.players[1].connected, game.players[1].valid = 1, true, true
+  game.connected_players = {game.players[1]}
+  game.get_player = function(index) return game.players[index] end
+  game.is_multiplayer = function() return #game.players > 1 end
+  game.surfaces = {{
+    index = 1, name = "nauvis", valid = true, planet = {},
+    find_entities_filtered = function()
+      callbacks.scans = callbacks.scans + 1
+      return callbacks.entities
+    end,
+  }}
+  callbacks.upgrade = function(old_version)
+    callbacks.load()
+    local new_version = old_version == "3.0.0" and "3.0.1" or "3.0.0"
+    callbacks.rebuild({mod_changes = {[script.mod_name] = {old_version = old_version, new_version = new_version}}})
+  end
+  -- Simulate setting events raised by a mod's own writes during migration.
+  local map_values = settings.global
+  settings.global = setmetatable({}, {
+    __index = map_values,
+    __newindex = function(_, name, setting)
+      map_values[name] = setting
+      callbacks.on_runtime_mod_setting_changed({setting = name, setting_type = "runtime-global"})
+    end,
+  })
+  callbacks.change = function(name, value)
+    settings.global[name] = {value = value}
+  end
   return callbacks, definitions
+end
+
+local function legacy_settings(chance, hours)
+  local previous = storage.config.settings_data
+  previous.base_percentage_chance = chance
+  previous.manufacturing_hours_for_change = hours
+  previous.accumulation_percentage = 20
+  previous.quality_increase_cost = 0
+  previous.crafting_speed_scaling = nil
+  previous.crafting_speed_affects_progression = false
+  previous.turret_upgrade_behavior = nil
+  previous.turrets_contribute_credits = false
+  return previous
+end
+
+local rate_setting = "percentage-chance-of-change"
+local accumulation_setting = "quality-chance-accumulation-rate"
+local difficulty_setting = "quality-increase-cost"
+local speed_setting = "crafting-speed-scaling"
+local turret_setting = "turret-upgrade-behavior"
+
+function tests.progression_settings()
+  local callbacks, definitions = configuration_fixture()
+  local map_settings = {}
+  for _, definition in pairs(definitions) do
+    if definition.setting_type == "runtime-global" then
+      table.insert(map_settings, definition)
+    end
+  end
+  table.sort(map_settings, function(a, b) return a.order < b.order end)
+  for index, name in ipairs({rate_setting, accumulation_setting, difficulty_setting, speed_setting}) do
+    equal(map_settings[index].name, name)
+  end
+  equal(definitions["manufacturing-hours-for-change"], nil)
+  equal(definitions[rate_setting].min_value, 0.0000001)
+  equal(definitions[rate_setting].max_value, 360000)
+  equal(definitions[difficulty_setting].type, "string-setting")
+  for _, definition in pairs(definitions) do
+    if definition.setting_type == "startup" then equal(definition.hidden, true) end
+  end
+  equal(table.concat(definitions[accumulation_setting].allowed_values, ","), "none,low,medium,high")
+  equal(table.concat(definitions[speed_setting].allowed_values, ","), "none,cube-root,square-root,linear")
+
+  storage = {}
+  settings.global["change-modules-with-entity"].value = "independent"
+  local machine = host("assembling-machine", "uncommon", {stack("normal")})
+  machine.crafting_speed = 64
+  callbacks.entities = {machine}
+  callbacks.init()
+  equal(settings.global[rate_setting].value, 3)
+  equal(settings.global[accumulation_setting].value, "low")
+  equal(settings.global[difficulty_setting].value, "none")
+  equal(settings.global[speed_setting].value, "none")
+  -- A 3.5% roll fails after the first hour, then succeeds at 3.6%.
+  roll = 0.035
+  game.tick = ticks_per_hour
+  core.batch_process_entities()
+  local info = storage.quality_control_entities[machine.unit_number]
+  near(info.failure_bonus, 0.6)
+  near(info.module_failure_bonuses[1], 0.6)
+  equal(storage.surface_meters[1], 1)
+  game.tick = 2 * ticks_per_hour
+  core.batch_process_entities()
+  equal(machine.replacement.quality.name, "rare")
+  equal(machine.replacement.inventory[1].quality.name, "uncommon")
+  equal(storage.quality_control_entities[machine.replacement.unit_number].failure_bonus, 0)
+end
+
+function tests.difficulty_presets()
+  local callbacks, definitions = configuration_fixture()
+  local values = definitions[difficulty_setting].allowed_values
+  local percentages = {0, 10, 20, 50, 100, 200, 500, 1000}
+  equal(table.concat(values, ","), "none,very-low,low,medium,high,very-high,extreme,maximum")
+  callbacks.init()
+  for index, name in ipairs(values) do
+    callbacks.change(difficulty_setting, name)
+    local cost = percentages[index] / 100
+    equal(storage.config.settings_data.quality_increase_cost, cost)
+    equal(storage.quality_multipliers[0], 1)
+    near(storage.quality_multipliers[2], (1 + cost) ^ 2)
+  end
+  equal(callbacks.scans, 1)
+
+  -- Old saves used a continuous percentage. Keep exact matches and round
+  -- down between presets, including values outside the new nonzero range.
+  for _, case in ipairs({
+    {0, "none"}, {9.99, "none"}, {10, "very-low"}, {19.99, "very-low"},
+    {20, "low"}, {50, "medium"}, {100, "high"}, {200, "very-high"},
+    {350, "very-high"}, {500, "extreme"}, {999.99, "extreme"},
+    {1000, "maximum"}, {100000, "maximum"},
+  }) do
+    callbacks = configuration_fixture()
+    settings.global[difficulty_setting].value = "medium"
+    local previous = legacy_settings(3, 1)
+    previous.quality_increase_cost = case[1] / 100
+    callbacks.upgrade("2.5.1")
+    equal(settings.global[difficulty_setting].value, case[2])
+    equal(callbacks.scans, 1)
+  end
+end
+
+function tests.map_tracking_settings()
+  local callbacks = configuration_fixture()
+  local previous = legacy_settings(3, 1)
+  previous.change_modules_with_entity = "extra-enabled"
+  previous.skip_hidden_qualities = true
+  previous.sticky_hidden_qualities = false
+  prototypes.quality.uncommon.hidden = true
+  local hidden = host("beacon", "uncommon")
+  local capped = host("beacon", "legendary", {stack("normal")})
+  local machine = host("assembling-machine", "normal")
+  callbacks.entities = {machine, hidden, capped}
+  callbacks.upgrade("2.5.1")
+  equal(settings.global["change-modules-with-entity"].value, "extra-enabled")
+  equal(settings.global["quality_control_skip_hidden_qualities"].value, true)
+  equal(settings.global["quality_control_hidden_qualities_sticky"].value, false)
+  equal(callbacks.scans, 1)
+  equal(storage.quality_control_entities[capped.unit_number], nil)
+  equal(storage.quality_control_entities[hidden.unit_number].entity, hidden)
+  storage.quality_control_entities[machine.unit_number].failure_bonus = 7
+
+  callbacks.change("quality_control_hidden_qualities_sticky", true)
+  equal(storage.quality_control_entities[hidden.unit_number], nil)
+  callbacks.change("change-modules-with-entity", "independent")
+  local info = storage.quality_control_entities[capped.unit_number]
+  equal(type(info.module_failure_bonuses), "table")
+  info.module_failure_bonuses[1] = 12
+  callbacks.change("change-modules-with-entity", "independent")
+  equal(callbacks.scans, 3) -- No extra scan for a delayed event.
+  callbacks.change("quality_control_skip_hidden_qualities", false)
+  equal(storage.quality_control_entities[capped.unit_number].module_failure_bonuses[1], 12)
+  equal(storage.quality_control_entities[machine.unit_number].failure_bonus, 7)
+
+  -- A capped beacon has no other reason to stay tracked. Turning off
+  -- independent rolls must pause its bonus, even across a processing pass.
+  callbacks.change("change-modules-with-entity", "disabled")
+  storage.surface_meters[1] = 1
+  core.batch_process_entities()
+  callbacks.change("change-modules-with-entity", "independent")
+  core.batch_process_entities()
+  equal(storage.quality_control_entities[capped.unit_number].module_failure_bonuses[1], 12)
+  equal(random_calls, 0)
+
+  -- Rebuilds must refresh the quality selector as well as the tracked hosts.
+  game.tick = ticks_per_hour
+  roll = 0
+  core.batch_process_entities()
+  equal(machine.replacement.quality.name, "uncommon")
+  equal(capped.inventory[1].quality.name, "uncommon")
+end
+
+local function displayed_number(value)
+  return tonumber((value:gsub(",", "")))
+end
+
+function tests.hourly_rate_extremes()
+  local callbacks = configuration_fixture()
+  storage = {}
+  settings.global["change-modules-with-entity"].value = "independent"
+  local machine = host("furnace", "normal", {stack("normal")})
+  callbacks.entities = {machine}
+  callbacks.init()
+  for _, rate in ipairs({0.0000001, 360000}) do
+    callbacks.change(rate_setting, rate)
+    local values = inspection_values(machine)
+    equal(displayed_number(values["quality-control.next-chance-to-change"]), rate)
+    local slot = printed[#printed]
+    equal(slot[1], "quality-control.module-slot")
+    equal(slot[6][1], "quality-control.module-next-chance")
+    equal(displayed_number(slot[6][2]), rate)
+  end
+  game.tick = 60 -- One second of production at the maximum rate.
+  core.batch_process_entities()
+  equal(machine.replacement.quality.name, "uncommon")
+  equal(machine.replacement.inventory[1].quality.name, "uncommon")
+end
+
+function tests.hourly_migration()
+  -- Legacy percentages, hours, failure accumulation and speed control.
+  for _, case in ipairs({
+    {3, 1, 20, "low", false, "none"},
+    {1, 3, 50, "medium", true, "linear"},
+    {6, 2, 0, "none", "none", "none"},
+    {3, 0.5, 100, "high", "cube-root", "cube-root"},
+    {100, 0.001, 20, "low", "square-root", "square-root"},
+    {0.0001, 1000, 20, "low", "linear", "linear"},
+  }) do
+    local callbacks = configuration_fixture()
+    local chance, hours, percentage, accumulation, speed, expected_speed = table.unpack(case)
+    local previous = legacy_settings(chance, hours)
+    previous.quality_increase_cost = 0.125
+    previous.accumulation_percentage = percentage
+    if type(speed) == "boolean" then
+      previous.crafting_speed_affects_progression = speed
+    else
+      previous.crafting_speed_affects_progression = nil
+      previous.crafting_speed_scaling = speed
+    end
+    callbacks.upgrade("2.5.1")
+    equal(callbacks.scans, 1)
+    equal(settings.global[rate_setting].value, chance / hours)
+    equal(settings.global[accumulation_setting].value, accumulation)
+    equal(settings.global[difficulty_setting].value, "very-low")
+    equal(settings.global[speed_setting].value, expected_speed)
+    local config = storage.config.settings_data
+    equal(config.base_percentage_chance, chance / hours)
+    equal(config.accumulation_percentage, percentage)
+    equal(config.crafting_speed_scaling, expected_speed)
+    equal(storage.quality_multipliers[0], 1)
+    near(storage.quality_multipliers[2], 1.1 ^ 2)
+    equal(storage.hourly_settings_migrated, true)
+  end
+
+  local callbacks = configuration_fixture()
+  local previous = legacy_settings(1, nil)
+  previous.manufacturing_minutes_for_change = 180
+  previous.crafting_speed_affects_progression = nil
+  previous.turret_damage_per_manufacturing_hour = nil
+  storage.config.upgrade_limit_levels = nil
+  settings.startup["enable-furnaces"].value = true
+  local machine = host("furnace", "normal")
+  callbacks.entities = {machine}
+  storage.quality_control_entities[machine.unit_number] = {entity = machine, chance_to_change = 1.6}
+  callbacks.upgrade("2.0.0")
+  equal(settings.global[rate_setting].value, 1 / 3)
+  equal(settings.global[speed_setting].value, "none")
+  equal(settings.global[turret_setting].value, "factory-activity")
+  near(storage.quality_control_entities[machine.unit_number].failure_bonus, 0.2)
+
+  -- Saves with an explicit mode keep that choice over the Map default.
+  for _, mode in ipairs({"factory-activity", "damage"}) do
+    callbacks = configuration_fixture()
+    settings.global[turret_setting].value = mode == "damage" and "factory-activity" or "damage"
+    previous = legacy_settings(3, 1)
+    previous.turret_upgrade_behavior = mode
+    callbacks.upgrade("2.5.1")
+    equal(settings.global[turret_setting].value, mode)
+  end
+end
+
+function tests.migrated_progress()
+  local callbacks = configuration_fixture()
+  local previous = legacy_settings(6, 2)
+  previous.change_modules_with_entity = "independent"
+  game.tick = 200 * ticks_per_hour
+  storage.surface_meters[1] = 90
+  local machine = host("assembling-machine", "uncommon", {stack("normal"), stack()})
+  machine.crafting_speed = 16
+  local dormant = host("beacon", "legendary")
+  local inserter = host("inserter", "normal")
+  local fresh = host("inserter", "normal")
+  callbacks.entities = {machine, fresh, inserter, dormant}
+  storage.quality_control_entities = {
+    [inserter.unit_number] = {entity = inserter, chance_to_change = 9, last_seen_meter = 80},
+    [dormant.unit_number] = {entity = dormant, module_failure_bonuses = {8}, module_last_seen_meter = 85},
+    [machine.unit_number] = {
+      entity = machine, chance_to_change = 7.2, manufacturing_hours = 12, last_checked_tick = 1,
+      module_failure_bonuses = {2.4, 3.6, 4.8}, module_last_seen_meter = 75,
+    },
+  }
+  callbacks.upgrade("2.5.1")
+  local tracked = storage.quality_control_entities
+  local info = tracked[machine.unit_number]
+  equal(info.last_checked_tick, game.tick)
+  equal(info.module_last_seen_meter, 0)
+  equal(tracked[inserter.unit_number].last_seen_meter, 0)
+  near(tracked[inserter.unit_number].failure_bonus, 1.5)
+  equal(tracked[fresh.unit_number].failure_bonus, 0)
+  core.batch_process_entities()
+  equal(random_calls, 0)
+  near(info.failure_bonus, 0.6)
+  near(info.module_failure_bonuses[1], 1.2)
+  near(info.module_failure_bonuses[2], 1.8) -- Empty slot.
+  near(info.module_failure_bonuses[3], 2.4) -- Beyond the current inventory.
+  near(tracked[dormant.unit_number].module_failure_bonuses[1], 4)
+  near(displayed_number(inspection_values(machine)["quality-control.next-chance-to-change"]), 3.6)
+
+  callbacks.change(rate_setting, 6)
+  callbacks.change(accumulation_setting, "none")
+  callbacks.change(difficulty_setting, "high")
+  callbacks.change(speed_setting, "square-root")
+  local values = inspection_values(machine)
+  near(displayed_number(values["quality-control.next-chance-to-change"]), 6.6)
+  near(displayed_number(values["quality-control.failure-bonus"]), 0.6)
+  equal(values["quality-control.credits-used"], nil)
+  near(displayed_number(printed[#printed - 1][6][2]), 7.2)
+  equal(storage.quality_multipliers[2], 4)
+  game.tick = game.tick + ticks_per_hour
+  core.batch_process_entities()
+  near(storage.surface_meters[1], 2) -- sqrt(16) / uncommon multiplier of 2.
+  near(info.failure_bonus, 0.6)
+  near(info.module_failure_bonuses[1], 1.2)
+  callbacks.change(accumulation_setting, "medium")
+  game.tick = game.tick + ticks_per_hour
+  core.batch_process_entities()
+  near(info.failure_bonus, 6.6)
+  near(info.module_failure_bonuses[1], 7.2)
+  equal(callbacks.scans, 1)
+
+  callbacks.rebuild({mod_changes = {}})
+  callbacks.upgrade("3.0.0")
+  info = storage.quality_control_entities[machine.unit_number]
+  near(info.failure_bonus, 6.6)
+  near(info.module_failure_bonuses[1], 7.2)
+  near(info.module_failure_bonuses[2], 1.8)
+  near(info.module_failure_bonuses[3], 2.4)
+  equal(settings.global[rate_setting].value, 6)
+  equal(settings.global[accumulation_setting].value, "medium")
+  equal(settings.global[difficulty_setting].value, "high")
+  equal(settings.global[speed_setting].value, "square-root")
+
+  -- A later update must read the Map values even if the cache is stale.
+  settings.global[difficulty_setting].value = "maximum"
+  settings.global["change-modules-with-entity"].value = "enabled"
+  callbacks.upgrade("3.0.0")
+  equal(storage.config.settings_data.quality_increase_cost, 10)
+  equal(storage.config.settings_data.change_modules_with_entity, "enabled")
+end
+
+function tests.fresh_map_settings()
+  for _, first_install in ipairs({false, true}) do
+    local callbacks = configuration_fixture()
+    storage = {}
+    settings.global[rate_setting].value = 7.5
+    settings.global[accumulation_setting].value = "high"
+    settings.global[difficulty_setting].value = "medium"
+    settings.global[speed_setting].value = "cube-root"
+    settings.global[turret_setting].value = "damage"
+    callbacks.init()
+    if first_install then
+      callbacks.rebuild({mod_changes = {[script.mod_name] = {new_version = "3.0.0"}}})
+    end
+    callbacks.on_tick({tick = 1})
+    callbacks.on_player_joined_game({player_index = 1})
+    local config = storage.config.settings_data
+    equal(config.base_percentage_chance, 7.5)
+    equal(config.accumulation_percentage, 100)
+    equal(config.quality_increase_cost, 0.5)
+    equal(config.crafting_speed_scaling, "cube-root")
+    equal(config.turret_upgrade_behavior, "damage")
+    equal(#printed, 0)
+  end
+
+  -- Stale storage alone isn't evidence of an upgrade to this mod.
+  local callbacks = configuration_fixture()
+  legacy_settings(1, 3)
+  callbacks.rebuild({mod_changes = {other = {old_version = "1.0.0", new_version = "1.1.0"}}})
+  equal(settings.global[rate_setting].value, 3)
+  equal(settings.global[turret_setting].value, "factory-activity")
+  callbacks.on_tick({tick = 1})
+  equal(#printed, 0)
+
+  -- A very old installation with no cached settings cannot be converted.
+  callbacks = configuration_fixture()
+  storage = {}
+  callbacks.upgrade("1.2.7")
+  equal(settings.global[rate_setting].value, 3)
+  equal(settings.global[turret_setting].value, "factory-activity")
+  callbacks.on_tick({tick = 1})
+  equal(#printed, 0)
+end
+
+local function add_player(index, connected)
+  local messages = {}
+  game.players[index] = {
+    index = index, valid = true, connected = connected,
+    print = function(message) messages[#messages + 1] = message end,
+  }
+  if connected then table.insert(game.connected_players, game.players[index]) end
+  return messages
+end
+
+local function assert_migration_notice(messages)
+  equal(#messages, 3)
+  equal(messages[1][1], "quality-control.settings-migrated")
+  equal(messages[2][1], "quality-control.settings-consolidated")
+  equal(messages[3][1], "quality-control.settings-map-defaults")
+end
+
+function tests.migration_notification()
+  for _, multiplayer in ipairs({false, true}) do
+    local callbacks = configuration_fixture()
+    legacy_settings(3, 1)
+    settings.get_player_settings = function() error("migration must not consult upgrade alert preferences") end
+    local offline, connected
+    if multiplayer then
+      offline = add_player(2, false)
+      connected = add_player(3, true)
+      add_player(4, false)
+    end
+    callbacks.upgrade("2.5.1")
+    -- Single-player resumes without a join event.
+    callbacks.on_tick({tick = 1})
+    assert_migration_notice(printed)
+    callbacks.load()
+    callbacks["quality-control-init"]({})
+    callbacks.upgrade("3.0.0")
+    callbacks.on_tick({tick = 2})
+    callbacks.on_player_joined_game({player_index = 1})
+    assert_migration_notice(printed)
+    if multiplayer then
+      assert_migration_notice(connected)
+      equal(#offline, 0)
+      game.players[2].connected = true
+      table.insert(game.connected_players, game.players[2])
+      callbacks.on_player_joined_game({player_index = 2})
+      callbacks.load()
+      callbacks.on_player_joined_game({player_index = 2})
+      assert_migration_notice(offline)
+      -- A new player must not inherit a removed player's pending message.
+      game.players[4] = nil
+      callbacks.on_player_removed({player_index = 4})
+      local newcomer = add_player(4, true)
+      callbacks.on_player_joined_game({player_index = 4})
+      callbacks.on_tick({tick = 3})
+      equal(#newcomer, 0)
+      assert_migration_notice(offline)
+    end
+  end
+
+  -- A dedicated server can save after migration with nobody connected.
+  -- Loading that save in single-player doesn't fire a join event.
+  local callbacks = configuration_fixture()
+  legacy_settings(3, 1)
+  game.connected_players = {}
+  game.is_multiplayer = function() return true end
+  callbacks.upgrade("2.5.1")
+  callbacks.on_tick({tick = 1})
+  equal(#printed, 0)
+  game.connected_players = game.players
+  game.is_multiplayer = function() return false end
+  callbacks.load()
+  callbacks.on_tick({tick = 2})
+  callbacks.load()
+  callbacks.on_tick({tick = 3})
+  assert_migration_notice(printed)
 end
 
 function tests.configuration_rebuild()
   local callbacks, definitions = configuration_fixture()
-  local behavior = definitions["turret-upgrade-behavior"]
+  local behavior = definitions[turret_setting]
   local damage = definitions["turret-damage-per-manufacturing-hour"]
-  equal(behavior.setting_type, "startup")
+  equal(behavior.setting_type, "runtime-global")
   equal(behavior.default_value, "factory-activity")
   equal(table.concat(behavior.allowed_values, ","), "factory-activity,damage")
-  equal(damage.setting_type, "startup")
+  equal(damage.setting_type, "runtime-global")
   equal(damage.default_value, 36000)
   equal(damage.min_value, 1)
   equal(damage.max_value, 10000000)
@@ -678,21 +1149,21 @@ function tests.configuration_rebuild()
   settings.global["upgrade-limit-assembly-machines"].value = "common"
   settings.global["upgrade-limit-inserters"].value = "custom-a"
   settings.global["custom-upgrade-limit-a"].value = 12
-  settings.startup[damage.name].value = 50000
-  storage.config.settings_data.turret_upgrade_behavior = nil
-  storage.config.settings_data.turrets_contribute_credits = true
+  local previous = legacy_settings(6, 2)
+  previous.turret_damage_per_manufacturing_hour = 50000
+  previous.turrets_contribute_credits = true
   storage.surface_primary_counts[1], storage.surface_meters[1] = 2, 100
   local turret = host("ammo-turret", "normal")
   turret.damage_dealt = 100000
-  storage.quality_control_entities[turret.unit_number] = {is_primary = true, last_damage_hours = 2}
-  local machine = host("assembling-machine", "normal")
-  game.surfaces[1] = {
-    index = 1, name = "nauvis", valid = true, planet = {},
-    find_entities_filtered = function() return {machine, turret} end,
+  storage.quality_control_entities[turret.unit_number] = {
+    entity = turret, is_primary = true, is_turret = true, manufacturing_hours = 1.5, chance_to_change = 7.5,
   }
-  callbacks.load()
-  callbacks.rebuild()
-  equal(storage.config.settings_data.turret_upgrade_behavior, "factory-activity")
+  local machine = host("assembling-machine", "normal")
+  callbacks.entities = {machine, turret}
+  callbacks.upgrade("2.5.1")
+  equal(callbacks.scans, 1)
+  equal(settings.global[turret_setting].value, "damage")
+  equal(storage.config.settings_data.turret_upgrade_behavior, "damage")
   equal(storage.config.settings_data.turrets_contribute_credits, nil)
   equal(storage.config.settings_data.turret_damage_per_manufacturing_hour, 50000)
   equal(storage.config.upgrade_limit_levels["ammo-turret"], 3)
@@ -700,33 +1171,103 @@ function tests.configuration_rebuild()
   equal(storage.config.upgrade_limit_levels.inserter, 12)
   equal(storage.surface_primary_counts[1], 1)
   local info = storage.quality_control_entities[turret.unit_number]
-  equal(info.last_seen_meter, 0)
-  equal(info.last_damage_hours, nil)
-  equal(info.chance_to_change, 3)
-
-  settings.startup[behavior.name].value = "damage"
-  callbacks.rebuild()
-  info = storage.quality_control_entities[turret.unit_number]
   equal(info.last_seen_meter, nil)
   equal(info.last_damage_hours, 2)
-  equal(storage.surface_primary_counts[1], 1)
+  near(info.failure_bonus, 0.75) -- Saved progress replaces any pre-charge from old damage.
+  game.tick = ticks_per_hour
+  core.batch_process_entities()
+  equal(random_calls, 0)
+  equal(storage.surface_meters[1], 1)
+  turret.damage_dealt = 125000
+  callbacks.change(turret_setting, "damage") -- A deferred event must not erase new damage.
+  core.batch_process_entities()
+  equal(random_calls, 1)
+  near(info.failure_bonus, 1.05)
+  equal(storage.surface_meters[1], 1)
+
+  callbacks.change(turret_setting, "factory-activity")
+  equal(info.last_damage_hours, nil)
+  equal(info.last_seen_meter, 1)
+  storage.surface_meters[1] = 1.5
+  callbacks.change(damage.name, 25000)
+  equal(info.last_seen_meter, 1) -- Inactive threshold edits leave factory activity alone.
+  turret.damage_dealt = 250000
+  callbacks.change(turret_setting, "damage")
+  equal(info.last_seen_meter, nil)
+  equal(info.last_damage_hours, 10)
+  callbacks.change(damage.name, 50000)
+  equal(info.last_damage_hours, 5)
+  callbacks.change(damage.name, 25000)
+  equal(info.last_damage_hours, 10)
+  core.batch_process_entities()
+  equal(random_calls, 1)
+  callbacks.change(turret_setting, "factory-activity")
+  game.tick = 2 * ticks_per_hour
+  core.batch_process_entities()
+  equal(random_calls, 2)
+  near(info.failure_bonus, 1.65)
+  equal(callbacks.scans, 1)
+  callbacks.load()
+  callbacks.change("batch-ticks-between-processing", 20)
+  callbacks["quality-control-init"]({})
+  callbacks.upgrade("3.0.0")
+  equal(storage.config.settings_data.turret_upgrade_behavior, "factory-activity")
+  equal(settings.global[turret_setting].value, "factory-activity")
   equal(settings.global["upgrade-limit-turrets"].value, "rare")
 end
 
 function tests.legacy_upgrade_limits()
-  local callbacks = configuration_fixture()
-  storage.config.upgrade_limit_levels = nil
-  settings.startup["enable-turrets"].value = false
-  settings.startup["enable-radar"].value = true
-  settings.startup["radar-growth-level-limit"].value = 3
-  callbacks.rebuild()
-  equal(settings.global["upgrade-limit-turrets"].value, "common")
-  equal(settings.global["upgrade-limit-radar"].value, "rare")
-  equal(storage.config.is_tracked_type["ammo-turret"], nil)
-  equal(storage.config.is_tracked_type["assembling-machine"], true)
-  settings.global["upgrade-limit-turrets"].value = "epic"
-  callbacks.rebuild()
-  equal(storage.config.upgrade_limit_levels["ammo-turret"], 4)
+  -- Before 2.2, the saved switch takes precedence over the current hidden default.
+  for _, case in ipairs({
+    {true, false, "unlimited"}, {false, true, "common"},
+    {nil, false, "common"}, {nil, true, "unlimited"},
+  }) do
+    local callbacks = configuration_fixture()
+    local previous = legacy_settings(1, 3)
+    previous.turrets_contribute_credits = nil
+    previous.crafting_speed_affects_progression = nil
+    storage.config.upgrade_limit_levels = nil
+    storage.config.can_attempt_quality_change["ammo-turret"] = case[1]
+    storage.config.can_attempt_quality_change.furnace = false
+    storage.config.can_attempt_quality_change["lightning-attractor"] = true
+    previous.lightning_attractor_growth_level_limit = 8
+    settings.startup["enable-furnaces"].value = true
+    settings.startup["enable-turrets"].value = case[2]
+    settings.startup["enable-radar"].value = true
+    settings.startup["radar-growth-level-limit"].value = 3
+    callbacks.upgrade("2.1.0")
+    callbacks.change("upgrade-limit-radar", "rare") -- A late event for an imported limit.
+    equal(callbacks.scans, 1)
+    equal(settings.global[rate_setting].value, 1 / 3)
+    equal(settings.global[speed_setting].value, "linear")
+    equal(settings.global[turret_setting].value, "damage")
+    equal(settings.global["upgrade-limit-turrets"].value, case[3])
+    equal(settings.global["upgrade-limit-radar"].value, "rare")
+    equal(storage.config.can_attempt_quality_change["ammo-turret"], case[3] == "unlimited")
+    equal(storage.config.is_tracked_type["assembling-machine"], true)
+    equal(storage.config.can_attempt_quality_change["assembling-machine"], true)
+    equal(storage.config.can_attempt_quality_change.furnace, false)
+    equal(storage.config.can_attempt_quality_change.inserter, true)
+    equal(storage.config.upgrade_limit_levels["lightning-attractor"], 8)
+    callbacks.change("upgrade-limit-turrets", "epic")
+    callbacks.rebuild({mod_changes = {}})
+    equal(storage.config.upgrade_limit_levels["ammo-turret"], 4)
+    equal(storage.config.settings_data.turret_upgrade_behavior, "damage")
+  end
+
+  for _, limit in ipairs({"common", "unlimited", "custom-a", "custom-b", "custom-c"}) do
+    local callbacks = configuration_fixture()
+    legacy_settings(3, 1) -- Even non-contributing turrets were damage based.
+    settings.global["upgrade-limit-turrets"].value = limit
+    settings.global["custom-upgrade-limit-a"].value = 6
+    settings.global["custom-upgrade-limit-b"].value = 7
+    settings.global["custom-upgrade-limit-c"].value = 8
+    callbacks.upgrade("2.4.0")
+    local levels = {common = 1, unlimited = 255, ["custom-a"] = 6, ["custom-b"] = 7, ["custom-c"] = 8}
+    equal(settings.global["upgrade-limit-turrets"].value, limit)
+    equal(storage.config.upgrade_limit_levels["ammo-turret"], levels[limit])
+    equal(storage.config.settings_data.turret_upgrade_behavior, "damage")
+  end
 end
 
 function tests.replacement()

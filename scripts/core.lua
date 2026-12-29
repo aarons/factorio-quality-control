@@ -19,8 +19,6 @@ local is_tracked_type = {}
 local can_attempt_quality_change = {}
 local upgrade_limit_levels = {}
 local quality_multipliers = {}
-local base_percentage_chance = nil
-local accumulation_percentage = nil
 local entity_list = {}
 local entity_list_index = {}
 local module_upgrade_setting = "disabled"
@@ -44,8 +42,6 @@ function core.initialize()
   quality_multipliers = storage.quality_multipliers
   entity_list = storage.entity_list
   entity_list_index = storage.entity_list_index
-  base_percentage_chance = settings_data.base_percentage_chance
-  accumulation_percentage = settings_data.accumulation_percentage
   module_upgrade_setting = settings_data.change_modules_with_entity
 
   progression.initialize(settings_data)
@@ -104,7 +100,7 @@ function core.get_entity_info(entity, previous_info)
     is_primary = is_primary,
     uses_turret_damage = uses_turret_damage,
     surface_index = surface_index,
-    chance_to_change = base_percentage_chance
+    failure_bonus = 0
   }
 
   if is_primary then
@@ -131,10 +127,7 @@ function core.get_entity_info(entity, previous_info)
     tracked_entities[id].last_damage_hours = current_hours
     local hours_needed = quality_multipliers[entity.quality.level]
     local past_attempts = math.floor(current_hours / hours_needed)
-    if past_attempts > 0 and accumulation_percentage > 0 then
-      local chance_increase = past_attempts * (base_percentage_chance * accumulation_percentage / 100)
-      tracked_entities[id].chance_to_change = tracked_entities[id].chance_to_change + chance_increase
-    end
+    tracked_entities[id].failure_bonus = progression.failure_increase(past_attempts)
   else
     -- Start at the current meter so new entities never claim past production.
     tracked_entities[id].last_seen_meter = storage.surface_meters[surface_index] or 0
@@ -143,7 +136,7 @@ function core.get_entity_info(entity, previous_info)
 end
 
 
-function core.scan_and_populate_entities()
+function core.scan_and_populate_entities(previous_entities)
   for _, surface in pairs(game.surfaces) do
     local entities = surface.find_entities_filtered{
       type = storage.config.all_tracked_types,
@@ -151,7 +144,37 @@ function core.scan_and_populate_entities()
     }
 
     for _, entity in ipairs(entities) do
-      core.get_entity_info(entity)
+      local previous = previous_entities and previous_entities[entity.unit_number]
+      local info = core.get_entity_info(entity, previous)
+      if previous and type(info) == "table" then
+        -- Retain the actual earned bonus in place of any estimate from
+        -- historical turret damage. All meter readings start fresh.
+        info.failure_bonus = previous.failure_bonus or info.failure_bonus
+        module_upgrades.rebase(info)
+      end
+    end
+  end
+end
+
+function core.set_turret_settings(behavior, damage_per_hour)
+  local behavior_changed = settings_data.turret_upgrade_behavior ~= behavior
+  local active_threshold_changed = behavior == "damage" and settings_data.turret_damage_per_manufacturing_hour ~= damage_per_hour
+  settings_data.turret_upgrade_behavior = behavior
+  settings_data.turret_damage_per_manufacturing_hour = damage_per_hour
+  -- Changing the damage threshold must not pay out past damage or discard
+  -- pending factory activity when turrets are using the surface meter.
+  if not behavior_changed and not active_threshold_changed then return end
+  for _, info in pairs(tracked_entities) do
+    local entity = info.entity
+    if entity.valid and turret_types[entity.type] then
+      info.uses_turret_damage = behavior == "damage"
+      if info.uses_turret_damage then
+        info.last_damage_hours = progression.turret_hours(entity)
+        info.last_seen_meter = nil
+      else
+        info.last_seen_meter = storage.surface_meters[entity.surface_index] or 0
+        info.last_damage_hours = nil
+      end
     end
   end
 end
@@ -283,13 +306,11 @@ local function attempt_upgrade_normal(entity, upgrade_credit)
   local target_quality = quality_selector.get_next_quality(entity_quality)
   if not target_quality then return nil end -- No upgrade path (terminal or sticky hidden)
 
-  -- determine the chance that an upgrade will succeed
-  -- if 1% base rate chance to change x 3 credits => 3% to change
-  -- if 1% base rate chance to change x 0.2 credits => 0.2% chance to change
-  local chance_to_change = (entity_info.chance_to_change / 100) * upgrade_credit
+  -- Even a rate above 100% scales with the fraction of an hour worked.
+  local chance_to_change = progression.hourly_chance(entity_info.failure_bonus) / 100 * upgrade_credit
 
-  if math.random() >= chance_to_change then -- we failed the upgrade attempt
-    entity_info.chance_to_change = entity_info.chance_to_change + (base_percentage_chance * (accumulation_percentage / 100) * upgrade_credit)
+  if math.random() >= chance_to_change then
+    entity_info.failure_bonus = entity_info.failure_bonus + progression.failure_increase(upgrade_credit)
     return nil
   end
 
@@ -471,8 +492,9 @@ function core.batch_process_entities()
     local can_still_upgrade = can_upgrade_entity(entity)
 
     local inventory = independent_module_inventory(entity)
-    local has_module_state = module_upgrade_setting == "independent"
-      and can_attempt_quality_change[entity.type] and entity_info.module_failure_bonuses ~= nil
+    -- Capped hosts keep their slot bonuses while Independent mode is off.
+    -- Re-enabling it resets their meter so the paused time earns no rolls.
+    local has_module_state = can_attempt_quality_change[entity.type] and entity_info.module_failure_bonuses ~= nil
     local should_stay_tracked = can_still_upgrade or entity_info.is_primary or inventory or has_module_state
     if not should_stay_tracked then
       core.remove_entity_info(unit_number)
@@ -492,7 +514,7 @@ function core.batch_process_entities()
       credits_earned = process_secondary_entity(entity_info)
     end
 
-    if inventory or has_module_state then
+    if inventory or (module_upgrade_setting == "independent" and has_module_state) then
       checked = checked + module_upgrades.process(entity_info, inventory, suspended, modules_upgraded)
     end
 

@@ -4,11 +4,11 @@
 local infrastructure = require("infrastructure")
 local loaded_checkpoint = false
 local BONUS = {11, 22, 33, 44}
+local HOURLY_CHANCE = 1000
 
 local function credits_per_tick(machine)
-  -- The fixture uses 0.001 game hours per credit (216 ticks).
   local multiplier = script.active_mods["space-age"] and math.sqrt(machine.crafting_speed) or 1
-  return multiplier / 216
+  return multiplier / (216000 * 1.2 ^ machine.quality.level)
 end
 
 local function check(condition, message)
@@ -67,16 +67,30 @@ local function producer(where)
 end
 
 script.on_init(function()
-  local expected_scaling = script.active_mods["space-age"] and "square-root" or "none"
-  check(settings.startup["crafting-speed-scaling"].value == expected_scaling, "unexpected crafting speed scaling")
   storage.passed = {}
+  local expected_scaling = script.active_mods["space-age"] and "square-root" or "none"
+  check(settings.global["crafting-speed-scaling"].value == expected_scaling, "unexpected crafting speed scaling")
+  check(settings.global["percentage-chance-of-change"].value == HOURLY_CHANCE, "unexpected hourly chance")
+  check(settings.global["quality-chance-accumulation-rate"].value == "high", "unexpected accumulation")
+  check(settings.global["quality-increase-cost"].value == "low", "unexpected difficulty preset")
+  check(settings.global["change-modules-with-entity"].value == "independent", "unexpected module mode")
+  check(settings.global["quality_control_skip_hidden_qualities"].value, "expected to skip hidden qualities")
+  check(settings.global["quality_control_hidden_qualities_sticky"].value == false, "unexpected sticky qualities")
+  check(settings.global["turret-damage-per-manufacturing-hour"].value == 18000, "unexpected damage threshold")
+  local cached = remote.call("qc-test", "cached_settings")
+  check(cached.base_percentage_chance == HOURLY_CHANCE and cached.accumulation_percentage == 100
+    and cached.quality_increase_cost == 0.2 and cached.crafting_speed_scaling == expected_scaling
+    and cached.change_modules_with_entity == "independent" and cached.skip_hidden_qualities
+    and cached.sticky_hidden_qualities == false and cached.turret_damage_per_manufacturing_hour == 18000,
+    "new game ignored the selected Map defaults")
+  pass("map_defaults")
   storage.phase = "progress"
 
   local capped_surface = surface("capped")
   local capped = create(capped_surface, "beacon", 0, "uncommon")
   local inventory = capped.get_module_inventory()
   check(inventory.insert{name = "speed-module", count = 1} == 1, "capped_host: insert module")
-  remote.call("qc-test", "seed_bonuses", capped, {100000, 0})
+  remote.call("qc-test", "seed_bonuses", capped, {100000000, 0})
   storage.capped = {entity = capped, id = capped.unit_number, producer = producer(capped_surface),
     effect = capped.effects.speed, count = module_count(inventory)}
 
@@ -233,7 +247,7 @@ local function late_insert()
   elseif case.stage == "earn" then
     -- Observe a real failed roll rather than asserting a particular RNG sequence.
     if state.bonuses[1] > case.previous.bonuses[1] then
-      near(state.bonuses[1] - case.previous.bonuses[1], state.bookmark - case.previous.bookmark,
+      near(state.bonuses[1] - case.previous.bonuses[1], (state.bookmark - case.previous.bookmark) * HOURLY_CHANCE,
         "late_insert: payout must match only new credits")
       check(state.bookmark > case.inserted_meter, "late_insert: no new credits earned")
       case.producer.disabled_by_script = true
@@ -326,13 +340,13 @@ local function earned_reload()
     check(case.producer.status == defines.entity_status.working, "earned_reload: producer did not resume")
     local stack = case.entity.get_module_inventory()[1]
     if stack.quality.name == storage.earned_quality then
-      near(state.bonuses[1] - storage.earned.bonuses[1], state.bookmark - storage.earned.bookmark,
+      near(state.bonuses[1] - storage.earned.bonuses[1], (state.bookmark - storage.earned.bookmark) * HOURLY_CHANCE,
         "earned_reload: new credits paid incorrectly")
     else
       near(state.bonuses[1], 0, "earned_reload: successful upgrade did not reset bonus")
     end
     pass("earned_reload")
-    -- Changing map settings rebuilds tracking. Finish the reload checks first.
+    -- Changing upgrade limits rebuilds tracking. Finish the reload checks first.
     storage.phase = "infrastructure"
     infrastructure.start(surface("infrastructure"))
   end

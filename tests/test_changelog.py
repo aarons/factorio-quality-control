@@ -5,11 +5,23 @@ Pytest module to validate changelog.txt format compliance.
 Validates changelog.txt files against Factorio's strict formatting requirements.
 """
 
-import pytest
+import json
 import re
-import sys
 from pathlib import Path
-from typing import List, Set, Tuple, Optional
+from typing import List, Optional, Set
+
+import pytest
+
+
+# Factorio permits custom categories, but this mod uses only the categories
+# that the in-game changelog sorts ahead of the "All" tab.
+# https://lua-api.factorio.com/latest/auxiliary/changelog-format.html#category
+STANDARD_CATEGORIES = {
+    "Major Features", "Features", "Minor Features", "Graphics", "Sounds",
+    "Optimizations", "Balancing", "Combat Balancing", "Circuit Network",
+    "Changes", "Bugfixes", "Modding", "Scripting", "Gui", "Control",
+    "Translation", "Debug", "Ease of use", "Info", "Locale", "Compatibility",
+}
 
 
 class ChangelogError:
@@ -165,22 +177,23 @@ class ChangelogValidator:
                          "Date line must start with 'Date: ' (note space after colon)")
 
     def _validate_category_line(self, line: str, line_number: int):
-        """Validate category line format"""
-        if not line.startswith("  "):
-            self.add_error(line_number, "CATEGORY_INDENT", 
-                         "Category line must start with exactly 2 spaces")
-            return
-        
-        # Check that it doesn't start with 4 spaces (that would be an entry)
-        if line.startswith("    "):
-            return  # This will be handled as an entry line
-        
-        content = line[2:].strip()
-        if not content.endswith(':'):
-            self.add_error(line_number, "CATEGORY_COLON", 
-                         "Category line must end with a colon")
-        
-        self.current_category = content.rstrip(':')
+        """Validate the heading and require a standard in-game category."""
+        if not line.startswith("  ") or line.startswith("   "):
+            self.add_error(line_number, "CATEGORY_INDENT",
+                           "Category line must start with exactly 2 spaces")
+
+        category = line.strip()
+        if not category.endswith(":"):
+            self.add_error(line_number, "CATEGORY_COLON",
+                           "Category line must end with a colon")
+        else:
+            category = category[:-1]
+            if category not in STANDARD_CATEGORIES:
+                self.add_error(line_number, "CATEGORY_NAME",
+                               f"Unknown category '{category}'. Use one of: "
+                               + ", ".join(sorted(STANDARD_CATEGORIES)))
+
+        self.current_category = category
         self.entries_in_current_category.clear()
 
     def _validate_entry_line(self, line: str, line_number: int):
@@ -225,6 +238,45 @@ class ChangelogValidator:
         self.current_version = None
         self.current_category = None
         self.entries_in_current_category.clear()
+
+
+def _changelog_with_header(tmp_path: Path, header: str) -> Path:
+    changelog = tmp_path / "changelog.txt"
+    changelog.write_text(
+        "-" * 99 + f"\nVersion: 1.0.0\n{header}\n    - Example entry.\n",
+        encoding="utf-8",
+    )
+    return changelog
+
+
+@pytest.mark.parametrize("category", ["Optimizations", "Ease of use", "Compatibility"])
+def test_standard_changelog_category(tmp_path, category):
+    changelog = _changelog_with_header(tmp_path, f"  {category}:")
+    assert ChangelogValidator().validate_file(changelog)
+
+
+@pytest.mark.parametrize("header, rule", [
+    ("  Performance:", "CATEGORY_NAME"),
+    ("  optimizations:", "CATEGORY_NAME"),
+    ("  Other:", "CATEGORY_NAME"),
+    ("  Features::", "CATEGORY_NAME"),
+    ("  Features", "CATEGORY_COLON"),
+    ("   Features:", "CATEGORY_INDENT"),
+])
+def test_rejects_invalid_changelog_header(tmp_path, header, rule):
+    changelog = _changelog_with_header(tmp_path, header)
+    validator = ChangelogValidator()
+    assert not validator.validate_file(changelog)
+    (error,) = validator.errors
+    assert error.line_number == 3
+    assert error.rule == rule
+
+
+def test_latest_changelog_version_matches_mod():
+    root = Path(__file__).parent.parent
+    version = json.loads((root / "info.json").read_text(encoding="utf-8"))["version"]
+    changelog = (root / "changelog.txt").read_text(encoding="utf-8")
+    assert changelog.splitlines()[1] == f"Version: {version}"
 
 
 def test_project_changelog():

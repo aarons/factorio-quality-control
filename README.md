@@ -4,9 +4,95 @@ Your factory has a chance to improve in quality as it works. The busier your fac
 
 ## How It Works
 
-Quality Control periodically checks which machines are working. By default, an assembler making gears has the same chance to upgrade as one making science packs. Both start at 3% per hour.
+Quality Control periodically checks which machines are working. An assembler making gears starts with the same chance to upgrade as one making science packs. At the default rate of 3% per hour, about 3 in 100 working machines gain quality in the first hour.
 
-Machines can upgrade on any check. If a machine runs for an hour without an upgrade, its chance goes up to 3.6% per hour. After another hour it's 4.2%, and so on.
+Every failed attempt improves a machine's chances by default. A successful upgrade resets its chance to the base rate.
+
+## Upgrade settings
+
+Open **Settings → Mod settings → Map** while playing to adjust the current save. Changes take effect immediately. To set defaults for future games, open the same tab from the main menu.
+
+| Setting | Default | Allowed values |
+| --- | --- | --- |
+| Upgrade Chance per Hour | 3% | 0.0000001%–360,000% |
+| Improve Chance after Failed Upgrades | Low (20%) | None (0%), Low (20%), Medium (50%), High (100%) |
+| Difficulty Scaling based on Quality | None (0%) | None, +10%, +20%, +50%, +100%, +200%, +500%, +1,000% |
+| Crafting Speed Effect | None | None, Cube root, Square root, Linear |
+
+### Upgrade Chance per Hour
+
+This sets how often working machines gain quality. Each machine gets a chance to upgrade on every check. The longer it has worked since its last check, the higher the chance.
+
+- **100%** averages one upgrade per hour of work. Most machines upgrade at least once in an hour. Some upgrade several times and some go the whole hour without an upgrade.
+- **200%** averages two upgrades per hour, or one every 30 minutes.
+- **1,000%** averages ten per hour, or one every six minutes.
+- **360,000%** gives a guaranteed upgrade on a check covering one second of work.
+
+These base rates describe machines working at normal speed before bonuses, difficulty scaling and quality limits. Each check can trigger at most one upgrade, so infrequent checks limit how fast machines can upgrade.
+
+Changing the base chance preserves earned bonuses. Raise the base from 10% to 20% and a machine with a bonus of 2 percentage points goes from 12% to 22%.
+
+### Improve Chance after Failed Upgrades
+
+Each failed attempt adds a bonus to the machine's hourly chance. The bonus grows as the machine works and resets when it upgrades. Here's how a machine starting at 10% changes over two hours without an upgrade.
+
+- **None** keeps the current chance constant, including any bonus already earned. Upgrade attempts continue.
+- **Low (20%, default)** adds 20% of 10%, or 2 percentage points per hour (10% → 12% → 14%).
+- **Medium (50%)** adds 5 points per hour (10% → 15% → 20%).
+- **High (100%)** adds 10 points per hour (10% → 20% → 30%).
+
+```
+Increase = Base chance × Accumulation rate × Hours of progress since last check
+```
+
+### Difficulty Scaling based on Quality
+
+**None (0%, default)** keeps all levels equally fast. Choose **Very low (+10%)**, **Low (+20%)**, **Medium (+50%)**, **High (+100%)**, **Very high (+200%)**, **Extreme (+500%)** or **Maximum (+1,000%)** to increase the work required at each quality level.
+
+**High** doubles the work at each level. An uncommon machine needs twice as much work as a normal one for the same chance to upgrade. A rare machine needs four times as much. **Maximum** adds ten times the original work, for a total of 11× per level.
+
+```
+Difficulty multiplier = (1 + Scaling percentage / 100)^Quality level
+```
+
+Normal starts at level 0. The multiplier applies to production machines and to turrets that progress by dealing damage. Other buildings and independent modules share the average progress of the production machines on their surface.
+
+### Crafting Speed Effect
+
+Choose how crafting speed affects upgrades for assemblers, furnaces and rocket silos. Late-game speed bonuses can make upgrades happen very quickly. Leave this on **None** for a consistent pace.
+
+- **None (default)** ignores crafting speed.
+- **Cube root** turns crafting speed 64 into 4× upgrade progress.
+- **Square root** turns crafting speed 64 into 8× upgrade progress.
+- **Linear** multiplies progress directly by crafting speed. At speed 64, upgrades progress 64× as fast.
+
+The multiplier has no cap. With scaling enabled, crafting speeds below 1 slow progression. Speed scaling also affects upgrades for other buildings on the same surface.
+
+### How checks work
+
+Each machine starts its clock when tracking begins. On each visit the mod checks Factorio's **Working** status. If the machine is working, the time since the last check counts toward an upgrade. If it's idle, that time doesn't count. Recipe changes, finished products and productivity bonuses have no direct effect.
+
+```
+Progress (hours) = (Elapsed ticks / 216,000) × Crafting speed multiplier / Difficulty multiplier
+```
+
+Checks use the current status and speed for the whole interval. A short burst of activity can count for the entire interval or be missed altogether. More frequent checks give a finer estimate. When tracking is rebuilt, the clock restarts at the current time. Past production gives no extra roll.
+
+All surfaces share one processing queue. After each full pass, the mod adds a random 0–3 game ticks to the usual wait before the next batch. This helps checks land at different points in a repeating work cycle, even in a factory that never changes. The extra ticks count toward elapsed time.
+
+### Updating an existing save
+
+Quality Control 3.0 moves all player-facing Startup settings to **Map**. This lets the mod save your choices with the map and carry them forward when options change. Your existing save keeps its module mode, hidden quality choices, turret damage threshold and upgrade limits.
+
+Quality Control converts your previous settings automatically, once per save. It divides your old percentage by the number of hours it covered. The same calculation applies to bonuses on tracked machines and independent module slots, including empty and dormant slots.
+
+For example, a machine set to 6% every two hours starts at 3% per hour. If it had reached 7.2%, it now has 3.6% per hour.
+
+Difficulty scaling rounds down to the nearest preset. For example, 350% becomes **Very high (+200%)**. Your chance improvement choice carries over. Future bonuses use the new hourly rate, so they can build up at a different pace if you used a time setting other than one hour. The old crafting speed checkbox becomes **Linear** if enabled or **None** if disabled.
+
+For saves from before the checkbox, the mod matches how those versions counted work. Versions that counted finished recipes use **Linear**. The version that stored the interval in minutes uses **None** and converts that interval once during import. For example, 180 minutes counts as three hours. Very early saves without stored settings use the selected Map defaults.
+
+Each existing player gets a one-time message about the new Map settings, including players who reconnect later. New games and first-time installations use your selected Map defaults.
 
 ## Key Features
 
@@ -23,12 +109,14 @@ Assembling machines, furnaces and rocket silos make progress while they're worki
 
 ### Turrets
 
-Choose how turrets upgrade in **Mod settings → Startup → Turret Upgrade Behavior**. Existing saves start with the new default and keep any custom damage value.
+Choose **Mod settings → Map → Turret Upgrade Behavior** while playing.
 
-- **Turrets upgrade from factory activity** (default). Turrets make progress just like inserters, even when they aren't firing. If production stops on their surface, combat alone won't advance them.
-- **Turrets upgrade by dealing damage**. Each turret earns upgrade chances from its own damage, even when the factory is idle. **Damage per Upgrade Chance** defaults to 36,000 damage for one hour of progress. Half that damage gives half the chance.
+- **Factory activity** is the default for new games. Turrets progress just like inserters, even when they aren't firing. If production stops on their surface, combat alone won't advance them.
+- **Damage** lets each turret earn upgrades from its own damage, even when the factory is idle. **Damage per Upgrade Chance** is on the Map tab and defaults to 36,000 damage for one hour of progress. Changing the threshold only affects new damage.
 
-In either mode, turrets have no effect on how quickly other buildings upgrade.
+Saves that used damage keep **Damage**, even if **Turrets Contribute Credits** was off. Switching modes keeps the earned bonus and counts only new activity. Existing turret upgrade limits and custom damage thresholds still apply.
+
+Combat no longer advances other buildings. The old **Secondary Progression Rate** setting is gone, so a previous value of 0% no longer pauses infrastructure upgrades when production is active.
 
 ### Optional upgrades
 
@@ -47,67 +135,9 @@ Either end of an underground belt can trigger an upgrade. Factorio upgrades both
 
 Enabling belts or pipes can add many entities to the processing queue. In a small Factorio 2.1.17 test, items crossed mixed-quality belts and the straight belt merged back into one internal transport line per lane after replacement. Mixed-quality pipes shared one fluid segment. Large-base performance is untested. Feedback is welcome, especially with before-and-after UPS measurements.
 
-### Working time and crafting speed
-
-Each machine starts its clock when tracking begins. On each visit the mod checks Factorio's **Working** status. If the machine is working, the time since the last check counts toward an upgrade. If it's idle, that time doesn't count. Recipe changes, finished products and productivity bonuses have no direct effect.
-
-By default, an hour in the game counts as an hour of progress. Set the **Upgrade Time Multiplier** to 2 to make upgrades take twice as long, or 0.5 to cut the time in half.
-
-```
-Progress (hours) = (Elapsed ticks / 216,000) × Crafting speed multiplier / Upgrade time multiplier
-```
-
-Choose **Mod settings → Startup → Crafting Speed Scaling** to change the crafting speed multiplier. This replaces the old checkbox. The new setting starts at **None** even if you previously enabled the checkbox.
-
-| Setting | Speed 1 | Speed 4 | Speed 64 |
-| --- | ---: | ---: | ---: |
-| None (default) | 1× | 1× | 1× |
-| Cube root | 1× | 1.59× | 4× |
-| Square root | 1× | 2× | 8× |
-| Linear | 1× | 4× | 64× |
-
-The multiplier has no cap. With scaling enabled, crafting speeds below 1 slow progression. Speed scaling also affects upgrades for other buildings on the same surface.
-
-Checks use the current status and speed for the whole interval. A short burst of activity can count for the entire interval or be missed altogether. More frequent checks give a finer estimate. An existing machine starts fresh when tracking is rebuilt, with no bonus for products made before the scan.
-
-All surfaces share one processing queue. After each full pass, the mod adds a random 0–3 game ticks to the usual wait before the next batch. This helps checks land at different points in a repeating work cycle, even in a factory that never changes. The extra ticks count toward elapsed time.
-
-### Upgrade Chance per Hour
-
-On each check, a working machine gets one roll. The chance to upgrade depends on how much time has passed since the last check.
-
-For example, at 3% per hour, a check after 15 minutes gives an assembler a 0.75% chance to upgrade. At crafting speed 4 with **Square root** scaling, the same 15 minutes count as half an hour, giving it a 1.5% chance.
-
-A roll at 100% or higher always succeeds. For a machine running steadily, changing how often it's checked leaves total progress unchanged. One large roll and several smaller rolls can still have different overall odds, especially at high rates.
-
-### Chance Increase After Failed Attempts
-
-The longer a machine runs without an upgrade, the better its chances get. Each failed roll increases the chance per hour in proportion to the time counted for that roll.
-
-```
-Increase = Base chance × Accumulation rate × Hours of progress since last check
-```
-
-- **None (0%)** keeps the chance constant
-- **Low (20%, default)** adds 20% of the base chance per hour
-- **Medium (50%)** adds 50% of the base chance per hour
-- **High (100%)** adds the full base chance per hour
-
-With the default settings, the chance goes from 3% to 3.15% per hour after 15 minutes without an upgrade. A full hour brings it to 3.6%.
-
-### Time Increase per Quality Level
-
-You can slow down upgrades at higher qualities by increasing the time multiplier at each level. The default of 0% keeps it the same at all levels.
-
-```
-Upgrade time multiplier = Base multiplier × (1 + Time increase)^Quality level
-```
-
-With a 50% increase, the default multiplier of 1 becomes 1.5 at uncommon and 2.25 at rare.
-
 ### Module Upgrading (Optional)
 
-By default, only the entity itself upgrades; modules inside retain their quality. The **Module upgrades** startup setting can upgrade modules along with their host or independently.
+Modules keep their quality by default. Choose **Mod settings → Map → Module upgrades** to have them upgrade with their host or independently.
 
 The `change-modules-with-entity` setting has four options:
 
@@ -128,7 +158,8 @@ The `change-modules-with-entity` setting has four options:
 - Capped machines remain tracked so modules inserted later can upgrade. A Common machine limit disables both machine and module upgrades; other machine limits apply only to the machine.
 - The batch budget counts the machine and every current module slot, including empty or capped slots. Each machine and all its slots finish together, so the final group can exceed the budget.
 - When Quality Control upgrades a machine, bonuses survive by slot index. Only current inventory slots are processed or shown by inspection; bonuses for lost slots remain dormant and resume if those slots return. Newly gained indices start at zero.
-- Ordinary machine replacements (including upgrade planners), configuration rebuilds, and the reset command may reset bonuses. Save/load preserves them. Module slots keep their bonuses but skip any progress recorded while the machine is marked for upgrade or deconstruction.
+- Turning Independent mode off pauses slot bonuses, even on machines at their quality limit. Turning it back on resumes those bonuses and counts only new work.
+- Saving, loading and configuration changes preserve bonuses on machines that stay tracked. Replacing a machine with an upgrade planner can reset them. Module slots keep their bonuses but skip any progress recorded while the machine is marked for upgrade or deconstruction.
 
 ### In-Game Notifications
 
@@ -176,39 +207,26 @@ occur; tracking and summary totals currently cover the player force only.
 
 ### Inspection Tools
 
-**Hotkey Inspection** (Ctrl+Shift+Q) (scripts/core.lua):
-Select any tracked entity and press the hotkey to see:
+Hover over a tracked entity and press **Ctrl+Shift+Q** to inspect it.
+
 - Current quality level and entity name
-- Upgrade chance per hour, including any increase from failed attempts
-- Time counted toward that increase
+- Hourly upgrade rate for the machine and any independent modules, including rates above 100%
+- Bonus from failed upgrades in percentage points
 - Current upgrade speed for assemblers, furnaces and rocket silos, including those at their upgrade limit
 - Progress since the last check for buildings that upgrade from factory activity, including turrets in the default mode
 - Progress from damage for turrets set to upgrade by dealing damage
 
 Progress is shown in hours. At 2× speed, a machine makes half an hour of progress in 15 minutes.
 
-**Console Command** (control.lua):
-```
-/quality-control-init
-```
-Rebuilds the entire tracking cache from scratch. Useful if:
-- Entities aren't being tracked properly after mod updates
-- You've made significant factory changes while the mod was disabled
-- Debugging tracking issues
+Use the console command `/quality-control-init` to rebuild the tracking cache if machines are missing after a mod update or changes made while the mod was disabled. Machines that stay tracked keep their bonuses, including independent module slot bonuses.
 
 The mod also automatically reinitializes if it detects corruption in the tracking data.
 
-## Mod Settings
+### Other settings
 
-- **Upgrade Time Multiplier** sets how much time the upgrade chance covers (0.001–1000 hours)
-- **Upgrade Chance per Hour** sets the starting chance (0.0001%–100%)
-- **Crafting Speed Scaling** chooses None, Cube root, Square root or Linear
-- **Time Increase per Quality Level** slows down upgrades at higher qualities
-- **Chance Increase After Failed Attempts** sets how quickly the chance goes up (None/Low/Medium/High)
-- **Turret Upgrade Behavior** chooses between factory activity and damage dealt
-- **Damage per Upgrade Chance** sets how much damage counts as one hour of progress in damage mode
-- **Batch settings** control the number of entities processed and the ticks between batches
-- **Alert Settings**: Toggle console messages and/or map pings for quality changes
+Under **Map**, adjust the number of entities processed per batch and the ticks between batches. Customize upgrade alerts in your player settings.
+
+For mods that add hidden tiers such as shiny variants, **Skip hidden qualities** excludes these tiers from upgrade results. **Hidden qualities are sticky** keeps machines that already have a hidden quality at that tier. Both options are on the Map tab.
 
 ## Performance
 
@@ -310,6 +328,9 @@ quality-control/
 ├── info.json            # Mod metadata and dependencies
 ├── scripts/             # Core mod logic (modular architecture)
 │   ├── core.lua             # Entity tracking, quality upgrade management, and batch processing
+│   ├── upgrade_settings.lua # Live progression settings and legacy rate conversion
+│   ├── progression.lua      # Working time, damage and hourly chances
+│   ├── module_upgrades.lua  # Independent module slot progression
 │   ├── notifications.lua    # Notification and UI systems
 │   ├── quality_selector.lua # Quality level selection logic
 │   └── exclusions.lua       # Entity and surface exclusion rules

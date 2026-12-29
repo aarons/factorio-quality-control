@@ -2,18 +2,27 @@
 local progression = {}
 
 local ticks_per_hour = 60 * 60 * 60
-local turret_damage_per_hour
-local speed_scaling
+local config
 
 function progression.initialize(settings_data)
-  turret_damage_per_hour = settings_data.turret_damage_per_manufacturing_hour
-  speed_scaling = settings_data.crafting_speed_scaling
+  config = settings_data
+end
+
+-- Store only the earned bonus so a change to the hourly base takes effect
+-- immediately for every entity and module slot, including dormant slots.
+function progression.hourly_chance(bonus)
+  return config.base_percentage_chance + bonus
+end
+
+function progression.failure_increase(hours)
+  return config.base_percentage_chance * (config.accumulation_percentage / 100) * hours
 end
 
 -- Shared with inspection so looking at a machine never advances its clock.
 function progression.machine_rate(entity)
   if entity.status ~= defines.entity_status.working then return 0 end
 
+  local speed_scaling = config.crafting_speed_scaling
   if speed_scaling == "cube-root" then
     return entity.crafting_speed ^ (1 / 3)
   elseif speed_scaling == "square-root" then
@@ -25,7 +34,7 @@ function progression.machine_rate(entity)
 end
 
 function progression.turret_hours(entity)
-  return entity.damage_dealt / turret_damage_per_hour
+  return entity.damage_dealt / config.turret_damage_per_manufacturing_hour
 end
 
 function progression.sample_turret_hours(entity_info)

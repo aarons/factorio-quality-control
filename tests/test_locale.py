@@ -160,6 +160,16 @@ def test_locale_cfg_format():
         pytest.fail("Locale file format errors:\n" + "\n".join(errors))
 
 
+def test_migration_notice_identifies_mod_on_every_line():
+    locale = Path(__file__).parent.parent / "locale/en/locale.cfg"
+    config = configparser.ConfigParser(interpolation=None)
+    config.read(locale, encoding="utf-8")
+    for key in ("settings-migrated", "settings-consolidated", "settings-map-defaults"):
+        line = config["quality-control"][key]
+        assert r"\n" not in line, line
+        assert line.startswith("Quality Control: "), line
+
+
 def test_locale_cfg_no_tabs():
     """Test that locale.cfg doesn't contain tabs."""
     project_root = Path(__file__).parent.parent

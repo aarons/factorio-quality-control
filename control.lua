@@ -6,6 +6,7 @@ Handles initialization, event registration, configuration setup, and orchestrate
 ]]
 
 local core = require("scripts.core")
+local upgrade_settings = require("scripts.upgrade_settings")
 local notifications = require("scripts.notifications")
 local celebrations = require("scripts.celebrations")
 local upgrade_music = require("scripts.upgrade_music")
@@ -161,7 +162,7 @@ local limit_setting_migration_map = {
 --- One-time migration from the old startup bool/limit settings to the new
 --- runtime-global upgrade limits. Guarded by a storage flag so it runs
 --- exactly once and can't overwrite later changes on subsequent updates.
-local function migrate_upgrade_limits_to_runtime_settings()
+local function migrate_upgrade_limits_to_runtime_settings(previous_config)
   if storage.upgrade_limits_migrated then
     return
   end
@@ -169,7 +170,7 @@ local function migrate_upgrade_limits_to_runtime_settings()
 
   -- Games started with runtime limits can already have custom values even
   -- if they have never run this migration. Only import pre-2.2 settings.
-  if storage.config and storage.config.upgrade_limit_levels then
+  if previous_config.upgrade_limit_levels then
     return
   end
 
@@ -181,14 +182,27 @@ local function migrate_upgrade_limits_to_runtime_settings()
   local free_custom_values = {"custom-a", "custom-b", "custom-c"}
   local custom_value_for_level = {}
 
+  -- The hidden Startup switches now default to false. Prefer the values the
+  -- save actually used, including explicit false. Each group shared a switch.
+  local saved_switches = {}
+  for entity_type, enabled in pairs(previous_config.can_attempt_quality_change or {}) do
+    local group = entity_to_setting_map[entity_type]
+    if group and (group ~= "upgrade-limit-turrets" or entity_type == "ammo-turret") then
+      saved_switches[group] = enabled
+    end
+  end
+  local saved_settings = previous_config.settings_data or {}
   for limit_setting, old in pairs(limit_setting_migration_map) do
     local value
-    if not settings.startup[old.old_bool].value then
+    local enabled = saved_switches[limit_setting]
+    if enabled == nil then enabled = settings.startup[old.old_bool].value end
+    if not enabled then
       -- Old bool off means the entity type was disabled; a "common" limit
       -- preserves that by blocking upgrades past the first tier
       value = "common"
     elseif old.old_limit then
-      local level = settings.startup[old.old_limit].value
+      local saved_key = old.old_limit:gsub("-", "_")
+      local level = saved_settings[saved_key] or settings.startup[old.old_limit].value
       value = level_to_limit_value[level] or custom_value_for_level[level]
       if not value then
         value = table.remove(free_custom_values, 1) or "unlimited"
@@ -222,27 +236,11 @@ local function build_and_store_config()
     end
   end
 
-  local settings_data = {}
-  settings_data.manufacturing_hours_for_change = settings.startup["manufacturing-hours-for-change"].value
-  settings_data.crafting_speed_scaling = settings.startup["crafting-speed-scaling"].value
-  settings_data.quality_increase_cost = settings.startup["quality-increase-cost"].value / 100
-  settings_data.base_percentage_chance = settings.startup["percentage-chance-of-change"].value
-  settings_data.change_modules_with_entity = settings.startup["change-modules-with-entity"].value
-  settings_data.turret_upgrade_behavior = settings.startup["turret-upgrade-behavior"].value
-  settings_data.turret_damage_per_manufacturing_hour = settings.startup["turret-damage-per-manufacturing-hour"].value
-  settings_data.skip_hidden_qualities = settings.startup["quality_control_skip_hidden_qualities"].value
-  settings_data.sticky_hidden_qualities = settings.startup["quality_control_hidden_qualities_sticky"].value
-
-  local accumulation_rate_setting = settings.startup["quality-chance-accumulation-rate"].value
-  settings_data.accumulation_percentage = 0
-
-  if accumulation_rate_setting == "low" then
-    settings_data.accumulation_percentage = 20
-  elseif accumulation_rate_setting == "medium" then
-    settings_data.accumulation_percentage = 50
-  elseif accumulation_rate_setting == "high" then
-    settings_data.accumulation_percentage = 100
-  end
+  local settings_data = {
+    turret_upgrade_behavior = settings.global["turret-upgrade-behavior"].value,
+    turret_damage_per_manufacturing_hour = settings.global["turret-damage-per-manufacturing-hour"].value,
+  }
+  upgrade_settings.read_all(settings_data)
   config.settings_data = settings_data
 
   local quality_limit = prototypes.quality["normal"]
@@ -251,83 +249,21 @@ local function build_and_store_config()
   end
   config.quality_limit = quality_limit
   storage.config = config
-
-  storage.quality_multipliers = {}
-  local current_quality = prototypes.quality["normal"]
-  while current_quality do
-    storage.quality_multipliers[current_quality.level] =
-      settings_data.manufacturing_hours_for_change *
-      (1 + settings_data.quality_increase_cost) ^ current_quality.level
-    current_quality = current_quality.next
-  end
 end
 
-local function setup_data_structures(force_reset)
-  -- Handle force reset by clearing everything
-  if force_reset then
-    storage.quality_control_entities = {}
-    storage.entity_list = {}
-    storage.entity_list_index = {}
-    storage.batch_index = 1
-    storage.primary_entity_count = 0
-    storage.secondary_entity_count = 0
-    storage.surface_meters = {}
-    storage.surface_primary_counts = {}
-    storage.excluded_surfaces = {}
-  end
-
-  if not storage.quality_control_entities then
-    storage.quality_control_entities = {}
-  end
-
-  if not storage.entity_list then
-    storage.entity_list = {}
-  end
-
-  if not storage.entity_list_index then
-    storage.entity_list_index = {}
-    -- Rebuild index from existing entity_list for migration
-    for i, unit_number in ipairs(storage.entity_list or {}) do
-      if unit_number then
-        storage.entity_list_index[unit_number] = i
-      end
-    end
-  end
-
-  if not storage.batch_index then
-    storage.batch_index = 1
-  end
-
-  if not storage.aggregate_notifications then
-    storage.aggregate_notifications = {
-      accumulated_changes = {},
-      last_notification_tick = 0
-    }
-  end
-
-  if not storage.primary_entity_count then
-    storage.primary_entity_count = 0
-  end
-
-  if not storage.secondary_entity_count then
-    storage.secondary_entity_count = 0
-  end
-
-  if not storage.surface_meters then
-    storage.surface_meters = {}
-  end
-
-  if not storage.surface_primary_counts then
-    storage.surface_primary_counts = {}
-  end
-
-  if not storage.quality_multipliers then
-    storage.quality_multipliers = {}
-  end
-
-  if not storage.excluded_surfaces then
-    storage.excluded_surfaces = {}
-  end
+local function reset_tracking()
+  storage.quality_control_entities = {}
+  storage.entity_list = {}
+  storage.entity_list_index = {}
+  storage.batch_index = 1
+  storage.primary_entity_count = 0
+  storage.secondary_entity_count = 0
+  storage.surface_meters = {}
+  storage.surface_primary_counts = {}
+  storage.aggregate_notifications = storage.aggregate_notifications or {
+    accumulated_changes = {},
+    last_notification_tick = 0,
+  }
 end
 
 -- Populate excluded_surfaces cache for all existing surfaces
@@ -351,11 +287,12 @@ local function reinitialize_quality_control_storage(command)
     end
   end
 
-  setup_data_structures(true)
+  local previous_entities = storage.quality_control_entities
+  reset_tracking()
   build_and_store_config()
   populate_excluded_surfaces_cache()
   core.initialize()
-  core.scan_and_populate_entities()
+  core.scan_and_populate_entities(previous_entities)
   reset_batch_schedule()
 
   if command and command.player_index then
@@ -367,14 +304,55 @@ local function reinitialize_quality_control_storage(command)
 end
 
 
-local function register_event_handlers()
+-- Setting writes during an import can raise events before the new config exists.
+local importing_settings = false
+
+local function on_setting_changed(event)
+  if importing_settings then return end
+  local name = event.setting
+  if name == "batch-ticks-between-processing" then
+    reset_batch_schedule()
+  elseif name == "turret-upgrade-behavior" or name == "turret-damage-per-manufacturing-hour" then
+    core.set_turret_settings(settings.global["turret-upgrade-behavior"].value,
+      settings.global["turret-damage-per-manufacturing-hour"].value)
+  elseif upgrade_settings.tracking_changed(name) then
+    reinitialize_quality_control_storage()
+  elseif upgrade_limit_settings[name] then
+    -- Ignore delayed events for limits the configuration rebuild already read.
+    for entity_type, setting_name in pairs(entity_to_setting_map) do
+      if storage.config.upgrade_limit_levels[entity_type] ~= get_upgrade_limit_level(setting_name) then
+        reinitialize_quality_control_storage()
+        break
+      end
+    end
+  else
+    upgrade_settings.on_setting_changed(name)
+  end
+end
+
+-- A server may have migrated the save while a player was offline. Resuming
+-- it in single-player has no join event. In multiplayer, only the shared
+-- migration tick can deliver here, never a joining client's local on_load.
+local function first_tick_with_pending_notifications(event)
+  if storage.notify_settings_on_tick or not game.is_multiplayer() then
+    notifications.notify_connected_players()
+    storage.notify_settings_on_tick = nil
+  end
   script.on_event(defines.events.on_tick, celebrations.on_tick)
+  celebrations.on_tick(event)
+end
+
+local function register_event_handlers()
+  local on_tick = storage.pending_settings_notifications and first_tick_with_pending_notifications or celebrations.on_tick
+  script.on_event(defines.events.on_tick, on_tick)
+  script.on_event(defines.events.on_player_joined_game, notifications.on_player_joined_game)
   -- Keep upgrades in their usual event phase, after on_tick handlers have
   -- read circuit values. Check every tick so a pass can shift by just one.
   script.on_nth_tick(1, core.process_due_batch)
   script.on_event(defines.events.on_string_translated, upgrade_chat.on_string_translated)
   script.on_event(defines.events.on_player_left_game, upgrade_chat.clear_player)
   script.on_event(defines.events.on_player_removed, function(event)
+    notifications.on_player_removed(event)
     upgrade_music.on_player_removed(event)
     upgrade_chat.clear_player(event)
   end)
@@ -413,41 +391,39 @@ local function register_event_handlers()
   script.on_event(defines.events.on_surface_renamed, exclusions.on_surface_renamed)
   script.on_event(defines.events.on_surface_imported, exclusions.on_surface_imported)
 
-  script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
-    if event.setting == "batch-ticks-between-processing" then
-      reset_batch_schedule()
-    elseif upgrade_limit_settings[event.setting] then
-      -- An upgrade limit (or a custom upgrade limit it may reference) changed;
-      -- rebuild tracked entities and config
-      reinitialize_quality_control_storage()
-    end
-  end)
+  script.on_event(defines.events.on_runtime_mod_setting_changed, on_setting_changed)
 end
 
 -- Register console command
 commands.add_command("quality-control-init", "Reinitialize Quality Control storage and rescan all machines", reinitialize_quality_control_storage)
 
--- Initialize on new game
--- The mod has full access to the game object and its storage table and can change anything about the game state that it deems appropriate at this stage.
--- no events will be raised for a mod it has finished on_init() or on_load()
+-- New games and first installations use the player's chosen Map defaults.
 script.on_init(function()
-  setup_data_structures()
-  build_and_store_config()
-  populate_excluded_surfaces_cache()
-  core.initialize()
-  core.scan_and_populate_entities()
-  reset_batch_schedule()
-  register_event_handlers()
-end)
-
--- Ran when settings change or mod version updates
-script.on_configuration_changed(function(_)
-  setup_data_structures()
-  migrate_upgrade_limits_to_runtime_settings()
   reinitialize_quality_control_storage()
   register_event_handlers()
 end)
 
+script.on_configuration_changed(function(event)
+  local change = event.mod_changes and event.mod_changes[script.mod_name]
+  local previous = storage.config
+  local migrated = false
+  if change and change.old_version and previous then
+    importing_settings = true
+    migrate_upgrade_limits_to_runtime_settings(previous)
+    -- Only pre-3.0 saves need Startup values imported into Map settings.
+    if previous.settings_data and tonumber(change.old_version:match("^%d+")) < 3 then
+      migrated = upgrade_settings.migrate(previous.settings_data, storage.quality_control_entities or {})
+    end
+    importing_settings = false
+  end
+
+  reinitialize_quality_control_storage()
+  if migrated then
+    storage.hourly_settings_migrated = true
+    notifications.schedule_settings_notification()
+  end
+  register_event_handlers()
+end)
 
 -- Handle save game loading (on_load())
 -- It gives the mod the opportunity to rectify potential differences in local state introduced by the save/load cycle.
@@ -461,6 +437,7 @@ end)
 -- no events will be raised for a mod it has finished on_init() or on_load()
 -- storage is persisted between loaded games, but local variables that hook into storage need to be setup here
 script.on_load(function()
-  core.initialize()
+  -- Very early releases had no stored config. The rebuild creates it.
+  if storage.config and storage.config.settings_data then core.initialize() end
   register_event_handlers()
 end)

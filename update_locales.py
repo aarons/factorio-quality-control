@@ -431,7 +431,7 @@ def unique_json_object(pairs):
 # ---------------------------------------------------------------------------
 
 def build_system_prompt(lang_name, context_msg):
-    prompt = f"""You are translating the locale file of "Quality Control", a Factorio mod that gradually upgrades machine quality based on accumulated manufacturing hours.
+    prompt = f"""You are translating the locale file of "Quality Control", a Factorio mod that gradually upgrades machine quality as the factory works.
 
 Translate the given English strings into {lang_name}.
 
@@ -441,7 +441,6 @@ Rules:
 - Use the terminology from the official Factorio {lang_name} translation for game terms (quality, module, beacon, assembling machine, etc.).
 - Preserve placeholders like __1__ and __2__ exactly as written.
 - Preserve rich-text tags (including attributes and their order), literal \\n escapes, and URLs exactly. Do not add formatting or line breaks.
-- In the [font=quality-control-mono] table, translate the row labels and keep the numbers unchanged. Use spaces to right-align each numeric column across all rows. Allow at least two spaces after the longest label. Ignore rich-text tags when counting columns and count wide characters as two spaces.
 - Return data directly; do not use tools or inspect files.
 - Keep translations concise; these are UI strings.
 - If an entry includes "previous_english" and "previous_translation", the English text was revised. Update the previous translation to match the new English text, keeping its established word choices where they still fit."""

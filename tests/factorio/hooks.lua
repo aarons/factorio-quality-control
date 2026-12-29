@@ -9,6 +9,12 @@ local function info(entity)
 end
 
 remote.add_interface("qc-test", {
+  cached_settings = function()
+    return storage.config.settings_data
+  end,
+  set_map_setting = function(name, value)
+    settings.global[name] = {value = value}
+  end,
   validate_upgrade_sounds = function()
     local paths = {}
     local count = 0
@@ -29,6 +35,9 @@ remote.add_interface("qc-test", {
     local lines = {}
     notifications.test_append_module_info(lines, entity, state)
     return {
+      failure_bonus = state.failure_bonus,
+      damage_hours = state.last_damage_hours,
+      uses_turret_damage = state.uses_turret_damage,
       bonuses = state.module_failure_bonuses,
       bookmark = state.module_last_seen_meter,
       host_bookmark = state.last_seen_meter,
@@ -43,11 +52,16 @@ remote.add_interface("qc-test", {
   seed_bonuses = function(entity, bonuses)
     info(entity).module_failure_bonuses = bonuses
   end,
+  seed_legacy_chance = function(entity, bonus)
+    local state = info(entity)
+    state.chance_to_change = state.chance_to_change + bonus
+  end,
   guarantee_host_upgrade = function(entity)
-    info(entity).chance_to_change = 1000000
+    -- Even one tick of work must guarantee the next roll.
+    info(entity).failure_bonus = 1000000000
   end,
   prevent_first_upgrade = function(entity)
-    info(entity).chance_to_change = 0
+    info(entity).failure_bonus = -storage.config.settings_data.base_percentage_chance
   end,
   is_tracked = function(entity)
     return storage.quality_control_entities[entity.unit_number] ~= nil

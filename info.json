@@ -1,10 +1,10 @@
 {
   "name": "quality-control",
-  "version": "2.6.0",
+  "version": "3.0.0",
   "title": "Quality Control",
   "author": "raley",
   "homepage": "https://github.com/aarons/factorio-quality-control",
-  "description": "Your factory has a chance to improve in quality as it works. The busier your factory is, the more opportunities it has to upgrade. Quality Control is highly configurable, performant, and works well with other quality mods.",
+  "description": "Your factory has a chance to improve in quality as it works. The busier your factory is, the more opportunities it has to upgrade. Adjust upgrade rates while playing in Mod settings → Map. Works well with other quality mods.",
   "factorio_version": "2.1",
   "dependencies": [
     "base",

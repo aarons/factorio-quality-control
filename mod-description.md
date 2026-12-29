@@ -16,24 +16,29 @@ Nearly all entity types are supported:
 - Space Age: asteroid collectors, thrusters
 - Other: labs, combinators, display panels, programmable speakers, lamps, fluid pumps
 
-## Customization options
+## Upgrade settings
 ---
-Almost all settings can be enabled/disabled or min/maxed to extreme levels. Here are the main concepts:
+Open **Settings → Mod settings → Map** while playing to change upgrade rates immediately. To set defaults for new games, open the same tab from the main menu.
 
-**Upgrade chance per hour**
-Machines can upgrade on any check. By default, the chance starts at 3% per hour and goes up a little with each failed attempt. After an hour without an upgrade it's 3.6%. After two hours it's 4.2%, and so on.
+**Upgrade Chance per Hour** sets how often working machines gain quality. At the default of 3%, about 3 in 100 working machines upgrade in an hour. At 100%, most upgrade at least once. Some get several upgrades and others get none.
 
-**Upgrade time multiplier**
-The upgrade chance normally covers one hour. You can change that to anywhere from 3.6 seconds to 1000 hours. Set this to 2 to make upgrades take twice as long, or 0.5 to cut the time in half.
+Higher rates shorten the average wait. At 200% a machine averages one upgrade every 30 minutes of work. At 1,000% it's one every six minutes. At the maximum of 360,000%, one second of work in a single check guarantees an upgrade. Each machine can upgrade once per check until it reaches its limit.
 
-**Time increase per quality level**
-You can make upgrades take longer at higher quality levels if you want to slow down progression at the top end.
+**Improve Chance after Failed Upgrades** increases a machine's chance with each failed attempt. At a base rate of 10%, **Low (20%, default)** adds 2 percentage points per hour without an upgrade (10% → 12% → 14%). **Medium (50%)** adds 5 points and **High (100%)** adds 10. **None** keeps the chance constant and the machine keeps trying. An upgrade resets the chance to the base rate.
 
-**Module upgrades**
-Should modules in an entity be able to upgrade? By default it's off, but there are several options for controlling how these behave.
+**Difficulty Scaling based on Quality** sets how much extra work each quality level takes. **None (default)** keeps all levels equally fast. Presets range from +10% to +1,000%. **High (+100%)** doubles the work at each level, so an uncommon machine needs twice as much work as a normal one and a rare machine needs four times as much.
 
-**Crafting speed scaling**
-Should faster assemblers, furnaces and rocket silos upgrade more quickly? By default this is off. At crafting speed 64, Cube root speeds up upgrades by 4×, Square root by 8× and Linear by 64×.
+**Crafting Speed Effect** lets faster assemblers, furnaces and rocket silos upgrade faster. Leave it on **None (default)** for a consistent pace, especially late in the game. At crafting speed 64, **Cube root** gives 4× progress, **Square root** gives 8× and **Linear** gives 64×.
+
+**Module upgrades** lets modules upgrade with their machine or independently. Modules keep their quality by default.
+
+## Updating an existing save
+---
+Quality Control 3.0 moves all Startup options to the **Map** tab. Saving these choices with each map makes it easier to preserve them when options change. Existing saves keep their module mode, hidden quality choices, turret settings and upgrade limits.
+
+The mod automatically converts your old chance and earned bonuses to hourly rates. For example, 6% over two hours becomes 3% per hour. Independent module slots keep their converted bonuses too. Your chance improvement choice carries over. Future bonuses use the new hourly rate.
+
+Difficulty rounds down to the nearest preset. For example, 350% becomes **Very high (+200%)**. The old crafting speed checkbox becomes **Linear** when enabled and **None** when disabled.
 
 ## Copy Paste Helper
 ---
@@ -47,11 +52,11 @@ It will update ghosts to match items available in logistic storage. It can also 
 ## Turrets
 ---
 
-By default, turrets upgrade from factory activity on their surface, just like inserters. They can upgrade without firing, but combat alone won't advance them.
+In **Mod settings → Map → Turret Upgrade Behavior**, choose **Factory activity** or **Damage**. New games default to **Factory activity**, so turrets can upgrade without firing as production machines work on the same surface.
 
-In **Mod settings → Startup → Turret Upgrade Behavior**, choose **Turrets upgrade by dealing damage** to let each turret earn upgrades from its own damage even when production stops. **Damage per Upgrade Chance** defaults to 36,000 damage for one hour of progress. Half that damage gives half the chance.
+Saves that used damage keep **Damage**, so each turret earns upgrades from its own damage even when production stops. Set **Damage per Upgrade Chance** in the Map tab. The default is 36,000 damage for one hour of progress. Changes apply to new damage.
 
-In either mode, turrets have no effect on how quickly other buildings upgrade.
+Combat no longer advances other buildings, even if **Turrets Contribute Credits** was enabled. The old **Secondary Progression Rate** setting is gone, so a previous value of 0% no longer pauses infrastructure upgrades while the factory is working.
 
 ## Notifications
 ---

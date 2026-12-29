@@ -2,6 +2,7 @@
 -- occupying them. Hosts provide discovery; only the surface meter pays credits.
 local quality_selector = require("scripts.quality_selector")
 local notifications = require("scripts.notifications")
+local progression = require("scripts.progression")
 
 local module_upgrades = {}
 
@@ -37,17 +38,15 @@ function module_upgrades.process(entity_info, inventory, suspended, changes)
   entity_info.module_last_seen_meter = meter
   if not inventory then return 0 end
 
-  local config = storage.config.settings_data
   local bonuses = entity_info.module_failure_bonuses
   for slot = 1, #inventory do
     bonuses[slot] = bonuses[slot] or 0
     local stack = inventory[slot]
     if not suspended and credits > 0 and stack.valid_for_read and stack.is_module
       and quality_selector.has_upgrade_path(stack.quality.name) then
-      local chance = math.min(1, (config.base_percentage_chance + bonuses[slot]) / 100 * credits)
+      local chance = progression.hourly_chance(bonuses[slot]) / 100 * credits
       if math.random() >= chance then
-        bonuses[slot] = bonuses[slot] + config.base_percentage_chance
-          * config.accumulation_percentage / 100 * credits
+        bonuses[slot] = bonuses[slot] + progression.failure_increase(credits)
       else
         local target = quality_selector.get_next_quality(stack.quality.name)
         local name, count = stack.name, stack.count

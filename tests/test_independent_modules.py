@@ -12,7 +12,9 @@ import pytest
     "primary_secondary_credits", "replacement", "queue_removal", "legacy_modes",
     "working_samples", "speed_scaling", "elapsed_time", "machine_inspection",
     "turret_factory_activity", "turret_damage", "turret_damage_chance", "turret_inspection",
-    "configuration_rebuild", "legacy_upgrade_limits",
+    "progression_settings", "difficulty_presets", "map_tracking_settings",
+    "hourly_rate_extremes", "hourly_migration", "migrated_progress",
+    "fresh_map_settings", "migration_notification", "configuration_rebuild", "legacy_upgrade_limits",
     "inspection", "lifecycle", "notifications", "failed_host_upgrade",
 ])
 def test_independent_modules(scenario):

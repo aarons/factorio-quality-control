@@ -16,23 +16,49 @@ local notifications = {}
 -- Aggregate notification throttling (5 minutes = 18000 ticks)
 local cooldown_ticks = 18000
 
--- Calculate total credits spent on upgrade attempts based on current chance_to_change
--- Returns the equivalent number of credits that have been used in failed upgrade attempts
-local function calculate_credits_spent_on_attempts(entity_info)
-  local base_percentage_chance = storage.config.settings_data.base_percentage_chance
-  local accumulation_percentage = storage.config.settings_data.accumulation_percentage
-
-  if accumulation_percentage == 0 then
-    return 0
+-- Snapshot only the players present at migration. Keep this separate from
+-- tracking and alert preferences so offline players can receive it later.
+function notifications.schedule_settings_notification()
+  local pending = {}
+  for _, player in pairs(game.players) do
+    pending[player.index] = true
   end
-
-  local chance_increase = entity_info.chance_to_change - base_percentage_chance
-  if chance_increase <= 0 then
-    return 0
+  if next(pending) then
+    storage.pending_settings_notifications = pending
+    storage.notify_settings_on_tick = true
   end
+end
 
-  local credits_spent = (chance_increase * 100) / (base_percentage_chance * accumulation_percentage)
-  return credits_spent
+local function clear_pending(player_index)
+  local pending = storage.pending_settings_notifications
+  if not pending then return end
+  pending[player_index] = nil
+  if not next(pending) then storage.pending_settings_notifications = nil end
+end
+
+local function notify_player(player)
+  local pending = storage.pending_settings_notifications
+  if pending and player and pending[player.index] then
+    -- Factorio indents continuation lines in a single chat message.
+    player.print({"quality-control.settings-migrated"})
+    player.print({"quality-control.settings-consolidated"})
+    player.print({"quality-control.settings-map-defaults"})
+    clear_pending(player.index)
+  end
+end
+
+function notifications.notify_connected_players()
+  for _, player in pairs(game.connected_players) do
+    notify_player(player)
+  end
+end
+
+function notifications.on_player_joined_game(event)
+  notify_player(game.get_player(event.player_index))
+end
+
+function notifications.on_player_removed(event)
+  clear_pending(event.player_index)
 end
 
 -- Format number with thousands separator
@@ -48,6 +74,12 @@ local function format_number_with_commas(number, decimal_places)
   end
 
   return int_part .. dec_part
+end
+
+local function format_percentage(value)
+  -- A valid hourly rate can be as low as 0.0000001%.
+  if value > 0 and value < 0.01 then return string.format("%.4g", value) end
+  return format_number_with_commas(value, 2)
 end
 
 function notifications.accumulate_quality_changes(quality_changes)
@@ -166,14 +198,14 @@ local function append_module_info(info_parts, entity, entity_info)
     local stack = inventory[slot]
     local bonus = bonuses[slot] or 0
     if stack.valid_for_read and stack.is_module then
-      local chance = storage.config.settings_data.base_percentage_chance + bonus
+      local chance = progression.hourly_chance(bonus)
       local status = quality_selector.has_upgrade_path(stack.quality.name)
-        and {"quality-control.module-next-chance", string.format("%.2f", math.min(100, chance))}
+        and {"quality-control.module-next-chance", format_percentage(chance)}
         or {"quality-control.module-no-upgrade-path"}
       table.insert(info_parts, {"quality-control.module-slot", slot, stack.prototype.localised_name, stack.quality.localised_name,
-        string.format("%.2f", bonus), status})
+        format_percentage(bonus), status})
     else
-      table.insert(info_parts, {"quality-control.module-slot-empty", slot, string.format("%.2f", bonus)})
+      table.insert(info_parts, {"quality-control.module-slot-empty", slot, format_percentage(bonus)})
     end
   end
 end
@@ -211,15 +243,13 @@ function notifications.show_entity_quality_info(player, get_entity_info)
       and (not limit or selected_entity.quality.level < limit - 1)
 
     if is_enabled and can_change_quality then
-      table.insert(info_parts, {"quality-control.next-chance-to-change", string.format("%.2f", math.min(100, entity_info.chance_to_change))})
+      local chance = progression.hourly_chance(entity_info.failure_bonus)
+      table.insert(info_parts, {"quality-control.next-chance-to-change", format_percentage(chance)})
+      table.insert(info_parts, {"quality-control.failure-bonus", format_percentage(entity_info.failure_bonus)})
       if not entity_info.is_primary and not entity_info.uses_turret_damage then
         local meter = storage.surface_meters[entity_info.surface_index] or 0
         local credits_available = meter - entity_info.last_seen_meter
         table.insert(info_parts, {"quality-control.credits-available", format_number_with_commas(credits_available, 2)})
-      end
-      if storage.config.settings_data.accumulation_percentage > 0 then
-        local credits_spent = calculate_credits_spent_on_attempts(entity_info)
-        table.insert(info_parts, {"quality-control.credits-used", format_number_with_commas(credits_spent, 2)})
       end
     elseif is_enabled then
       table.insert(info_parts, {"quality-control.entity-at-quality-limit"})

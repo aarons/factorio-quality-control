@@ -85,7 +85,8 @@ fails (including pending non-English translations).
 
 The runner prefers `/Applications/factorio.app/Contents/MacOS/factorio`, then
 `factorio` on `PATH`. It needs a compatible Factorio 2.1 installation with the
-quality expansion data. The initial suite was developed against 2.1.17.
+quality expansion data. The migration test also needs Git and release commit
+`6425569` (Quality Control 2.5.1) in the local repository.
 No desktop, player, clicks, or account credentials are needed.
 
 ```sh
@@ -109,6 +110,14 @@ combinators and the landing pad itself are tested in both configurations.
 3. Waits for a complete, readable checkpoint, stops its server, and reloads the
    earned save for 1,200 benchmark ticks. This load must verify earned state and
    report all required success markers.
+4. Temporarily removes the fixture's prototype overrides and creates a second
+   new game with the same `mod-settings.dat` that Factorio wrote on the first
+   launch. Checks that the selected Map defaults carry into the game.
+5. Creates another isolated workspace in `migration/` using the 2.5.1 runtime
+   files from `git archive`. Saves `qc-legacy.zip` with the old version, switches
+   to the working copy and saves `qc-migrated.zip` after checking the converted
+   settings and bonuses. Reloads that checkpoint for 500 benchmark ticks to
+   check persistence and earn a new turret upgrade.
 
 Sandboxed environments must permit the private loopback socket. The runner
 does not read or modify normal saves, mods, or user configuration. Its own
@@ -121,11 +130,15 @@ markers, and timeouts fail; the runner terminates its own processes on exit.
 
 | Case | Engine boundary covered |
 | --- | --- |
+| `map_defaults` | Checks the new map and Quality Control's cache against saved choices for hourly chance, accumulation, difficulty, crafting speed, module upgrades, both hidden quality settings and turret damage. |
 | `capped_host` | A working producer pays for a module in a capped uncommon beacon before its first craft finishes. Checks host identity, item count and recalculated speed effect. |
 | `capacity` | Quality Control upgrades a fixture assembler through four → two → four slots. Per-slot bonuses, dormant history, inspection output, actual inventory capacity, and batch-budget accounting are checked. |
 | `late_insert` | An empty capped host keeps receiving visits while its surface progresses. Later insertion keeps the slot bonus, earns nothing from already-observed empty intervals, and begins earning from new work without rebuilding tracking. |
 | `turrets` | One of two guns shoots a biter while production is idle. In the base suite both guns wait for production. With Space Age the fixture selects damage mode and only the firing gun upgrades, even after production starts. |
 | `earned_reload` | Reloading preserves the next scheduled batch, failed-roll bonus and meter bookmarks. Checks the 0–3 tick delay, zero idle credit and elapsed time when work resumes. Base tests use the shipped flat default. Space Age tests use the square root of the producer's actual crafting speed. |
+| `migration` | Checks conversion of 2.5.1 Startup settings to Map settings, including 350% difficulty rounded down to Very high (200%), independent modules, hidden qualities, Damage mode and a custom damage threshold. Checks the turret limit and bonuses for a machine, a gun and occupied, empty and dormant module slots. Base converts 6% over two hours to 3% per hour. Space Age converts 0.0001% over 1,000 hours to 0.0000001% per hour. |
+| `map_edits` | Selects Medium difficulty, sets the hourly chance to 0.000000123456789%, changes hidden quality settings and toggles independent modules off and on. Checks precision and preserved bonuses. Lowers the turret damage threshold and waits a full batch to check that past damage earns no extra progress. The graphical settings dialog requires separate client testing. |
+| `migrated_reload` | Checks the same settings and bonuses after another load. New damage must upgrade the gun without advancing production. |
 | `upgrade_sounds` | Registers the vanilla speaker samples and validates all 385 selectable sound paths through the real engine, without requiring connected players. |
 | `infrastructure` | Checks disabled defaults, runtime rescans, new builds, quality caps and replacement tracking. Checks underground belt catch-up from either end, alert counts, inventories, linked entities and pending orders. With Space Age, checks attached cargo bays and the last cargo slot. |
 | `entity_settings` | Compares train stop names, color, limits, priority and circuit settings, static and conditional panel text and icons, map visibility, and descriptions and parameters for all eight selector operations. With Space Age, checks manual landing pad requests and an inactive named group with a multiplier and quality filters. |
@@ -133,6 +146,20 @@ markers, and timeouts fail; the runner terminates its own processes on exit.
 | `circuit_requests` | With Space Age, upgrades the pad again with both bays left in place. Checks manual and circuit requests together, verifies the inventory and bay connections, then changes the requested quantity via a combinator. |
 | `mixed_pipes` | Upgrades a filled pipe and one underground end. Checks fluid segment identity, water recovery at the far end, a fresh transfer and the contents of a separate tank. |
 | `mixed_belts` | Compares alternating and uniform belts and runs a third route through paired undergrounds and a priority splitter. Checks both lanes, delivered item counts and qualities, internal line merging and disabling tracking again. |
+
+### Checking the settings dialog in the graphical client
+
+Use a disposable profile with the working mod and Space Age enabled. From the
+main menu, set an hourly chance of 7.5% in **Settings → Mod settings → Map**.
+Start a new game and check the same field. Then load a copy of the Space Age
+runner's `migration/user/saves/qc-legacy.zip` without the test fixture mod.
+Keep the current mods when prompted. On the Map tab, change only difficulty
+scaling and apply. Reopen the dialog and check that the rate still represents
+0.0000001%. Edit it to 0.0000002%, apply, save and reload to check it again.
+The headless cases exercise persistence and live changes independently of
+the text field's formatting and input handling.
+
+### Infrastructure fixtures
 
 Infrastructure tests run after the reload checks because changing upgrade limits
 rebuilds tracking. One working sample powers the first round of upgrades. Space
@@ -157,7 +184,7 @@ two-slot assembler. These are real engine inventory changes during production
 module is inserted in a restored slot to verify its capacity without resetting
 the retained bonus.
 
-The fixture uses short recipes, 0.001 work hours per credit, and
+The fresh-game fixture uses short recipes, a 1,000% hourly chance, and
 zero quality-chain skip probabilities. Setup hooks seed distinct slot bonuses
 and guarantee selected host/module successes. Failure accumulation is earned
 by observing a real failed roll, without relying on an exact RNG sequence.
@@ -185,8 +212,10 @@ idle and suspended samples, machine inspection and surface moves.
 Both turret modes are checked during idle periods, combat and simultaneous
 production and combat. Tests verify inspection, fractional damage chances and
 the progress of inserters and independent modules on the same surface.
-Configuration tests load the shipped settings and check that rebuilding
-tracking preserves custom damage values and upgrade limits on existing saves.
+Configuration tests load the shipped settings and check each difficulty preset,
+rounding between presets, hidden quality changes and paused bonuses on capped
+module hosts. They check that rebuilding tracking preserves custom damage
+values and upgrade limits on existing saves.
 They also check a half-idle machine on a repeating cycle and a queue with
 interleaved surfaces, including partial and exact final batches.
 `test_celebrations.py` checks each alert toggle alone, combined machine/module

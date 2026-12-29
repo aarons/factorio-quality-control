@@ -4,51 +4,41 @@ local upgrade_music = require("scripts.upgrade_music")
 data:extend({
     {
         type = "double-setting",
-        name = "manufacturing-hours-for-change",
-        setting_type = "startup",
-        default_value = 1,
-        min_value = 0.001,
-        max_value = 1000,
-        order = "a-0"
-    },
-    {
-        type = "double-setting",
         name = "percentage-chance-of-change",
-        setting_type = "startup",
+        setting_type = "runtime-global",
         default_value = 3,
-        min_value = 0.0001,
-        max_value = 100,
-        order = "a-1"
-    },
-    {
-        type = "string-setting",
-        name = "crafting-speed-scaling",
-        setting_type = "startup",
-        default_value = "none",
-        allowed_values = {"none", "cube-root", "square-root", "linear"},
-        order = "a-1a"
-    },
-    {
-        type = "double-setting",
-        name = "quality-increase-cost",
-        setting_type = "startup",
-        default_value = 0,
-        min_value = 0,
-        max_value = 100000,
-        order = "a-2"
+        min_value = 0.0000001,
+        max_value = 360000,
+        order = "a-0"
     },
     {
         type = "string-setting",
         name = "quality-chance-accumulation-rate",
-        setting_type = "startup",
+        setting_type = "runtime-global",
         default_value = "low",
         allowed_values = {"none", "low", "medium", "high"},
+        order = "a-1"
+    },
+    {
+        type = "string-setting",
+        name = "quality-increase-cost",
+        setting_type = "runtime-global",
+        default_value = "none",
+        allowed_values = {"none", "very-low", "low", "medium", "high", "very-high", "extreme", "maximum"},
+        order = "a-2"
+    },
+    {
+        type = "string-setting",
+        name = "crafting-speed-scaling",
+        setting_type = "runtime-global",
+        default_value = "none",
+        allowed_values = {"none", "cube-root", "square-root", "linear"},
         order = "a-3"
     },
     {
         type = "string-setting",
         name = "change-modules-with-entity",
-        setting_type = "startup",
+        setting_type = "runtime-global",
         default_value = "disabled",
         allowed_values = {"disabled", "enabled", "extra-enabled", "independent"},
         order = "a-4"
@@ -192,14 +182,14 @@ data:extend({
     {
         type = "bool-setting",
         name = "quality_control_skip_hidden_qualities",
-        setting_type = "startup",
+        setting_type = "runtime-global",
         default_value = false,
         order = "c-10"
     },
     {
         type = "bool-setting",
         name = "quality_control_hidden_qualities_sticky",
-        setting_type = "startup",
+        setting_type = "runtime-global",
         default_value = true,
         order = "c-11"
     },
@@ -295,7 +285,7 @@ end
 
 data:extend({
 
-    -- Deprecated startup settings (hidden; kept for one release so existing saves can be migrated)
+    -- Hidden startup settings for saves upgrading directly from before 2.2.
     {
         type = "bool-setting",
         name = "enable-accumulators",
@@ -549,7 +539,7 @@ data:extend({
     {
         type = "string-setting",
         name = "turret-upgrade-behavior",
-        setting_type = "startup",
+        setting_type = "runtime-global",
         default_value = "factory-activity",
         allowed_values = {"factory-activity", "damage"},
         order = "d-24a"
@@ -557,7 +547,7 @@ data:extend({
     {
         type = "double-setting",
         name = "turret-damage-per-manufacturing-hour",
-        setting_type = "startup",
+        setting_type = "runtime-global",
         default_value = 36000,
         min_value = 1,
         max_value = 10000000,
