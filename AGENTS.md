@@ -10,6 +10,8 @@ Keep code clear to understand for other engineers. Clarity is more important tha
 
 Proactively delegate independent work to parallel subagents whenever doing so would improve quality, speed, or context management. Use subagents for exploration, independent verification, and code review. Preserve the primary agent's context for architectural decisions and coordination.
 
+When delegating, ensure that explicit instructions from the user will be followed by passing those along with appropriate context to the sub-agent.
+
 ## Repository Structure
 
 - `info.json` - metadata including name, version, dependencies, and version requirements

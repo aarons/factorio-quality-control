@@ -732,7 +732,7 @@ function tests.progression_settings()
     if definition.setting_type == "startup" then equal(definition.hidden, true) end
   end
   equal(table.concat(definitions[accumulation_setting].allowed_values, ","), "none,low,medium,high")
-  equal(table.concat(definitions[speed_setting].allowed_values, ","), "none,cube-root,square-root,linear")
+  equal(table.concat(definitions[speed_setting].allowed_values, ","), "linear,square-root,cube-root,none")
 
   storage = {}
   settings.global["change-modules-with-entity"].value = "independent"

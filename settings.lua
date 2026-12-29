@@ -32,7 +32,7 @@ data:extend({
         name = "crafting-speed-scaling",
         setting_type = "runtime-global",
         default_value = "none",
-        allowed_values = {"none", "cube-root", "square-root", "linear"},
+        allowed_values = {"linear", "square-root", "cube-root", "none"},
         order = "a-3"
     },
     {
