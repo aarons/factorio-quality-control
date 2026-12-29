@@ -1,6 +1,6 @@
 Your factory has a chance to improve in quality as it works. The busier your factory is, the more opportunities it has to upgrade.
 
-Quality Control periodically checks which machines are working. By default, an assembler making iron gears has the same chance per hour as one making science packs.
+Quality Control periodically checks which assemblers are working. By default, an assembler making iron gears has the same chance per hour as one making science packs.
 
 The mod is highly configurable and comes with sensible defaults.
 
@@ -8,7 +8,7 @@ The mod is highly configurable and comes with sensible defaults.
 ---
 Nearly all entity types are supported:
 
-- Manufacturing: assembling machines, furnaces, rocket silos
+- Manufacturing: assemblers
 - Producers: mining drills, agriculture towers, water pumps
 - Power: electric poles, solar panels, accumulators, generators (including fusion and modded burner generators), reactors, boilers, heat pipes, power switches, lightning rods
 - Combat: turrets, artillery turrets, walls, gates, radar
@@ -20,17 +20,23 @@ Nearly all entity types are supported:
 ---
 Open **Settings → Mod settings → Map** while playing to change upgrade rates immediately. To set defaults for new games, open the same tab from the main menu.
 
-**Upgrade Chance per Hour** sets how often working machines gain quality. At the default of 3%, about 3 in 100 working machines upgrade in an hour. At 100%, most upgrade at least once. Some get several upgrades and others get none.
+**Upgrade Chance per Hour** sets how often working entities gain quality. At the default of 3%, about 3 in 100 working entities upgrade in an hour. At 100%, most upgrade at least once. Some get several upgrades and others get none.
 
-Higher rates shorten the average wait. At 200% a machine averages one upgrade every 30 minutes of work. At 1,000% it's one every six minutes. At the maximum of 360,000%, one second of work in a single check guarantees an upgrade. Each machine can upgrade once per check until it reaches its limit.
+Higher rates shorten the average wait. At 200% an entity averages one upgrade every 30 minutes of work. At 1,000% it's one every six minutes. At the maximum of 360,000%, one second of work in a single check guarantees an upgrade. Each entity can upgrade once per check until it reaches its limit.
 
-**Improve Chance after Failed Upgrades** increases a machine's chance with each failed attempt. At a base rate of 10%, **Low (20%, default)** adds 2 percentage points per hour without an upgrade (10% → 12% → 14%). **Medium (50%)** adds 5 points and **High (100%)** adds 10. **None** keeps the chance constant and the machine keeps trying. An upgrade resets the chance to the base rate.
+**Bonus after failed attempts** increases an entity's chance with each failed attempt. At a base rate of 10%, **Low (20%, default)** adds 2 percentage points per hour without an upgrade (10% → 12% → 14%). **Medium (50%)** adds 5 points and **High (100%)** adds 10. **None** keeps the chance constant and the entity keeps trying. An upgrade resets the chance to the base rate.
 
-**Difficulty Scaling based on Quality** sets how much extra work each quality level takes. **None (default)** keeps all levels equally fast. Presets range from +10% to +1,000%. **High (+100%)** doubles the work at each level, so an uncommon machine needs twice as much work as a normal one and a rare machine needs four times as much.
+**Upgrade Cost Scaling** controls how quality affects the work needed for the next upgrade. **Upgrade Cost Increase** sets the size of the increase, from 10% to 1,000%.
 
-**Crafting Speed Effect** lets faster assemblers, furnaces and rocket silos upgrade faster. Leave it on **None (default)** for a consistent pace, especially late in the game. At crafting speed 64, **Cube root** gives 4× progress, **Square root** gives 8× and **Linear** gives 64×.
+With **Upgrade Cost Increase** set to **50%**, compare the time needed to match 20 minutes of work at Normal quality, assuming equal crafting speeds.
 
-**Module upgrades** lets modules upgrade with their machine or independently. Modules keep their quality by default.
+- **None (default)** keeps every level at 20 minutes.
+- **Linear** adds 10 minutes per level. Uncommon takes 30 minutes and Rare takes 40.
+- **Compounding** adds half of the previous level's time. Uncommon takes 30 minutes and Rare takes 45.
+
+**Crafting Speed Impact** lets faster assemblers earn upgrades sooner. Leave it on **None (default)** for a consistent pace, especially late in the game. At crafting speed 64, **Cube root** gives 4× progress, **Square root** gives 8× and **Linear** gives 64×.
+
+**Module upgrades** lets modules upgrade with their host or independently. Modules keep their quality by default.
 
 ## Updating an existing save
 ---
@@ -38,7 +44,7 @@ Quality Control 3.0 moves all Startup options to the **Map** tab. Saving these c
 
 The mod automatically converts your old chance and earned bonuses to hourly rates. For example, 6% over two hours becomes 3% per hour. Independent module slots keep their converted bonuses too.
 
-Difficulty rounds down to the nearest preset. For example, 350% becomes **Very high (+200%)**. The old crafting speed checkbox becomes **Linear** when enabled and **None** when disabled.
+Old upgrade costs below 10% convert to **None**. Costs of 10% or more keep **Compounding** and round down to the nearest **Upgrade Cost Increase** preset. For example, 350% becomes **200%**. The old crafting speed checkbox becomes **Linear** when enabled and **None** when disabled.
 
 ## Copy Paste Helper
 ---
@@ -52,11 +58,11 @@ It will update ghosts to match items available in logistic storage. It can also 
 ## Turrets
 ---
 
-In **Mod settings → Map → Turret Upgrade Behavior**, choose **Factory activity** or **Damage**. New games default to **Factory activity**, so turrets can upgrade without firing as production machines work on the same surface.
+In **Mod settings → Map → Turret Upgrade Behavior**, choose **Factory activity** or **Damage**. New games default to **Factory activity**, so turrets can upgrade without firing as assemblers work on the same surface.
 
 Saves that used damage keep **Damage**, so each turret earns upgrades from its own damage even when production stops. Set **Damage per Upgrade Chance** in the Map tab. The default is 36,000 damage for one hour of progress. Changes apply to new damage.
 
-Combat no longer advances other buildings, even if **Turrets Contribute Credits** was enabled. The old **Secondary Progression Rate** setting is gone, so a previous value of 0% no longer pauses infrastructure upgrades while the factory is working.
+Combat no longer advances other entities, even if **Turrets Contribute Credits** was enabled. The old **Secondary Progression Rate** setting is gone, so a previous value of 0% no longer pauses infrastructure upgrades while the factory is working.
 
 ## Notifications
 ---
@@ -83,7 +89,7 @@ Examples:
 ## Optimized performance
 ---
 
-Designed to run smoothly on massive bases. The mod processes a few machines each tick to avoid lag spikes, and includes settings (under the map tab) to tune the performance further.
+Designed to run smoothly on massive bases. The mod processes a few entities each tick to avoid lag spikes, and includes settings (under the map tab) to tune the performance further.
 
 Adding the mod to an existing save game may cause an initial lag spike as it scans everything. Once all the entities are scanned it will go back to normal.
 

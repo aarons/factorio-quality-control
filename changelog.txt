@@ -26,11 +26,10 @@ Date: 29. 12. 2026
       None, which keeps a steady upgrade rate throughout early and late game regardless of crafting speed
       bonuses. Linear is the equivalent of enabling the old feature.
       Cube root and Square root allow crafting speed to have smaller impacts on upgrades.
-    - Added quality difficulty presets to replace the freeform custom percentage field.
-      Custom values were mapped to the nearest available preset (rounded down).
-      So upgrades may happen slighly faster if you had a value above one of the presets.
-      For example, 350% freeform will map to the 200% preset.
-      Ranges from 0% to +1,000%
+    - Upgrade Cost Scaling now offers None (default), Linear and Compounding.
+      Choose Upgrade Cost Increase separately, from 10% to 1,000%. None ignores this percentage.
+      Old costs below 10% become None. Costs of 10% or more keep Compounding and
+      round down to the nearest preset. For example, 350% becomes 200%.
     - The default behavior for turret upgrades was switched to be based on factory activity.
       Damage can still be selected as the primary upgrade driver for turrets.
       Current settings were preserved.

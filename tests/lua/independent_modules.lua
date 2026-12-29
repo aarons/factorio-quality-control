@@ -708,7 +708,8 @@ end
 
 local rate_setting = "percentage-chance-of-change"
 local accumulation_setting = "quality-chance-accumulation-rate"
-local difficulty_setting = "quality-increase-cost"
+local cost_scaling_setting = "quality-cost-scaling"
+local cost_setting = "quality-increase-cost"
 local speed_setting = "crafting-speed-scaling"
 local turret_setting = "turret-upgrade-behavior"
 
@@ -721,17 +722,19 @@ function tests.progression_settings()
     end
   end
   table.sort(map_settings, function(a, b) return a.order < b.order end)
-  for index, name in ipairs({rate_setting, accumulation_setting, difficulty_setting, speed_setting}) do
+  for index, name in ipairs({rate_setting, accumulation_setting, cost_scaling_setting, cost_setting, speed_setting}) do
     equal(map_settings[index].name, name)
   end
   equal(definitions["manufacturing-hours-for-change"], nil)
   equal(definitions[rate_setting].min_value, 0.0000001)
   equal(definitions[rate_setting].max_value, 360000)
-  equal(definitions[difficulty_setting].type, "string-setting")
+  equal(definitions[cost_scaling_setting].type, "string-setting")
+  equal(definitions[cost_setting].type, "string-setting")
   for _, definition in pairs(definitions) do
     if definition.setting_type == "startup" then equal(definition.hidden, true) end
   end
   equal(table.concat(definitions[accumulation_setting].allowed_values, ","), "none,low,medium,high")
+  equal(table.concat(definitions[cost_scaling_setting].allowed_values, ","), "none,linear,compounding")
   equal(table.concat(definitions[speed_setting].allowed_values, ","), "linear,square-root,cube-root,none")
 
   storage = {}
@@ -742,7 +745,10 @@ function tests.progression_settings()
   callbacks.init()
   equal(settings.global[rate_setting].value, 3)
   equal(settings.global[accumulation_setting].value, "low")
-  equal(settings.global[difficulty_setting].value, "none")
+  equal(settings.global[cost_scaling_setting].value, "none")
+  equal(settings.global[cost_setting].value, "medium")
+  equal(storage.config.settings_data.quality_cost_scaling, "none")
+  equal(storage.config.settings_data.quality_increase_cost, 0.5)
   equal(settings.global[speed_setting].value, "none")
   -- A 3.5% roll fails after the first hour, then succeeds at 3.6%.
   roll = 0.035
@@ -761,34 +767,98 @@ end
 
 function tests.difficulty_presets()
   local callbacks, definitions = configuration_fixture()
-  local values = definitions[difficulty_setting].allowed_values
-  local percentages = {0, 10, 20, 50, 100, 200, 500, 1000}
-  equal(table.concat(values, ","), "none,very-low,low,medium,high,very-high,extreme,maximum")
+  local values = definitions[cost_setting].allowed_values
+  local percentages = {10, 20, 50, 100, 200, 500, 1000}
+  equal(table.concat(values, ","), "very-low,low,medium,high,very-high,extreme,maximum")
   callbacks.init()
+  callbacks.change(cost_scaling_setting, "compounding")
   for index, name in ipairs(values) do
-    callbacks.change(difficulty_setting, name)
+    callbacks.change(cost_setting, name)
     local cost = percentages[index] / 100
     equal(storage.config.settings_data.quality_increase_cost, cost)
     equal(storage.quality_multipliers[0], 1)
     near(storage.quality_multipliers[2], (1 + cost) ^ 2)
   end
   equal(callbacks.scans, 1)
+end
 
+function tests.quality_cost_scaling()
+  local callbacks = configuration_fixture()
+  settings.global[turret_setting].value = "damage"
+  local machine = host("furnace", "rare")
+  local turret = host("ammo-turret", "rare")
+  callbacks.entities = {machine, turret}
+  callbacks.init()
+
+  -- At 50%, Linear and Compounding first differ at rare. Change one setting
+  -- at a time, including the percentage while scaling is turned off.
+  for step, case in ipairs({
+    -- Setting, choice, percentage, uncommon, rare, epic
+    {cost_scaling_setting, "linear", 50, 1.5, 2, 2.5},
+    {cost_scaling_setting, "compounding", 50, 1.5, 2.25, 3.375},
+    {cost_setting, "high", 100, 2, 4, 8},
+    {cost_scaling_setting, "none", 100, 1, 1, 1},
+    {cost_setting, "very-high", 200, 1, 1, 1},
+    {cost_scaling_setting, "linear", 200, 3, 5, 7},
+  }) do
+    local setting, choice, percentage, uncommon, rare, epic = table.unpack(case)
+    callbacks.change(setting, choice)
+    equal(storage.config.settings_data.quality_cost_scaling, settings.global[cost_scaling_setting].value)
+    equal(storage.config.settings_data.quality_increase_cost, percentage / 100)
+    equal(storage.quality_multipliers[0], 1)
+    equal(storage.quality_multipliers[1], uncommon)
+    equal(storage.quality_multipliers[2], rare)
+    equal(storage.quality_multipliers[3], epic)
+    equal(inspection_values(machine)["quality-control.machine-credit-rate"], string.format("%.4g", 1 / rare))
+
+    -- Give both entities exactly one hour of progress at the new cost.
+    game.tick = game.tick + ticks_per_hour * rare
+    turret.damage_dealt = turret.damage_dealt + 36000 * rare
+    core.batch_process_entities()
+    near(storage.surface_meters[1], step)
+    near(track(machine).failure_bonus, 0.6 * step)
+    near(track(turret).failure_bonus, 0.6 * step)
+  end
+  equal(callbacks.scans, 1)
+end
+
+function tests.quality_cost_migration()
   -- Old saves used a continuous percentage. Keep exact matches and round
   -- down between presets, including values outside the new nonzero range.
   for _, case in ipairs({
-    {0, "none"}, {9.99, "none"}, {10, "very-low"}, {19.99, "very-low"},
+    {0, "medium"}, {9.99, "medium"}, {10, "very-low"}, {19.99, "very-low"},
     {20, "low"}, {50, "medium"}, {100, "high"}, {200, "very-high"},
     {350, "very-high"}, {500, "extreme"}, {999.99, "extreme"},
     {1000, "maximum"}, {100000, "maximum"},
   }) do
-    callbacks = configuration_fixture()
-    settings.global[difficulty_setting].value = "medium"
+    local callbacks = configuration_fixture()
+    settings.global[cost_scaling_setting].value = "linear"
     local previous = legacy_settings(3, 1)
     previous.quality_increase_cost = case[1] / 100
     callbacks.upgrade("2.5.1")
-    equal(settings.global[difficulty_setting].value, case[2])
+    equal(settings.global[cost_scaling_setting].value, case[1] < 10 and "none" or "compounding")
+    equal(settings.global[cost_setting].value, case[2])
     equal(callbacks.scans, 1)
+  end
+
+  -- Earlier 3.0 saves already had Map presets but no separate scaling mode.
+  for _, case in ipairs({{0, "medium", "none", 1}, {0.2, "low", "compounding", 1.44}}) do
+    local callbacks = configuration_fixture()
+    storage.config.settings_data.quality_increase_cost = case[1]
+    settings.global[cost_setting].value = case[2]
+    callbacks.load()
+    callbacks.rebuild({mod_changes = {}})
+    equal(settings.global[cost_scaling_setting].value, case[3])
+    equal(settings.global[cost_setting].value, case[2])
+    near(storage.quality_multipliers[2], case[4])
+    equal(storage.hourly_settings_migrated, nil)
+
+    -- A disabled mode with a saved percentage must stay disabled.
+    callbacks.change(cost_scaling_setting, "none")
+    callbacks.upgrade("3.0.0")
+    equal(settings.global[cost_scaling_setting].value, "none")
+    equal(settings.global[cost_setting].value, case[2])
+    equal(storage.quality_multipliers[2], 1)
   end
 end
 
@@ -893,7 +963,8 @@ function tests.hourly_migration()
     equal(callbacks.scans, 1)
     equal(settings.global[rate_setting].value, chance / hours)
     equal(settings.global[accumulation_setting].value, accumulation)
-    equal(settings.global[difficulty_setting].value, "very-low")
+    equal(settings.global[cost_scaling_setting].value, "compounding")
+    equal(settings.global[cost_setting].value, "very-low")
     equal(settings.global[speed_setting].value, expected_speed)
     local config = storage.config.settings_data
     equal(config.base_percentage_chance, chance / hours)
@@ -990,7 +1061,8 @@ function tests.migrated_progress()
 
   callbacks.change(rate_setting, 6)
   callbacks.change(accumulation_setting, "none")
-  callbacks.change(difficulty_setting, "high")
+  callbacks.change(cost_scaling_setting, "compounding")
+  callbacks.change(cost_setting, "high")
   callbacks.change(speed_setting, "square-root")
   local values = inspection_values(machine)
   near(displayed_number(values["quality-control.next-chance-to-change"]), 6.6)
@@ -1019,14 +1091,18 @@ function tests.migrated_progress()
   near(info.module_failure_bonuses[3], 2.4)
   equal(settings.global[rate_setting].value, 6)
   equal(settings.global[accumulation_setting].value, "medium")
-  equal(settings.global[difficulty_setting].value, "high")
+  equal(settings.global[cost_scaling_setting].value, "compounding")
+  equal(settings.global[cost_setting].value, "high")
   equal(settings.global[speed_setting].value, "square-root")
 
   -- A later update must read the Map values even if the cache is stale.
-  settings.global[difficulty_setting].value = "maximum"
+  settings.global[cost_scaling_setting].value = "linear"
+  settings.global[cost_setting].value = "maximum"
   settings.global["change-modules-with-entity"].value = "enabled"
   callbacks.upgrade("3.0.0")
+  equal(storage.config.settings_data.quality_cost_scaling, "linear")
   equal(storage.config.settings_data.quality_increase_cost, 10)
+  equal(storage.quality_multipliers[2], 21)
   equal(storage.config.settings_data.change_modules_with_entity, "enabled")
 end
 
@@ -1036,7 +1112,8 @@ function tests.fresh_map_settings()
     storage = {}
     settings.global[rate_setting].value = 7.5
     settings.global[accumulation_setting].value = "high"
-    settings.global[difficulty_setting].value = "medium"
+    settings.global[cost_scaling_setting].value = "linear"
+    settings.global[cost_setting].value = "low"
     settings.global[speed_setting].value = "cube-root"
     settings.global[turret_setting].value = "damage"
     callbacks.init()
@@ -1048,7 +1125,9 @@ function tests.fresh_map_settings()
     local config = storage.config.settings_data
     equal(config.base_percentage_chance, 7.5)
     equal(config.accumulation_percentage, 100)
-    equal(config.quality_increase_cost, 0.5)
+    equal(config.quality_cost_scaling, "linear")
+    equal(config.quality_increase_cost, 0.2)
+    near(storage.quality_multipliers[2], 1.4)
     equal(config.crafting_speed_scaling, "cube-root")
     equal(config.turret_upgrade_behavior, "damage")
     equal(#printed, 0)

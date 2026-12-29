@@ -407,12 +407,16 @@ script.on_configuration_changed(function(event)
   local change = event.mod_changes and event.mod_changes[script.mod_name]
   local previous = storage.config
   local migrated = false
-  if change and change.old_version and previous then
+  if previous then
     importing_settings = true
-    migrate_upgrade_limits_to_runtime_settings(previous)
-    -- Only pre-3.0 saves need Startup values imported into Map settings.
-    if previous.settings_data and tonumber(change.old_version:match("^%d+")) < 3 then
-      migrated = upgrade_settings.migrate(previous.settings_data, storage.quality_control_entities or {})
+    -- Early 3.0 builds already stored the percentage, but had no scaling mode.
+    upgrade_settings.migrate_quality_cost(previous.settings_data)
+    if change and change.old_version then
+      migrate_upgrade_limits_to_runtime_settings(previous)
+      -- Only pre-3.0 saves need Startup values imported into Map settings.
+      if previous.settings_data and tonumber(change.old_version:match("^%d+")) < 3 then
+        migrated = upgrade_settings.migrate(previous.settings_data, storage.quality_control_entities or {})
+      end
     end
     importing_settings = false
   end

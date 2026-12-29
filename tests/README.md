@@ -130,14 +130,14 @@ markers, and timeouts fail; the runner terminates its own processes on exit.
 
 | Case | Engine boundary covered |
 | --- | --- |
-| `map_defaults` | Checks the new map and Quality Control's cache against saved choices for hourly chance, accumulation, difficulty, crafting speed, module upgrades, both hidden quality settings and turret damage. |
+| `map_defaults` | Checks the new map and Quality Control's cache against saved choices for hourly chance, accumulation, Upgrade Cost Scaling, Upgrade Cost Increase, crafting speed, module upgrades, both hidden quality settings and turret damage. |
 | `capped_host` | A working producer pays for a module in a capped uncommon beacon before its first craft finishes. Checks host identity, item count and recalculated speed effect. |
 | `capacity` | Quality Control upgrades a fixture assembler through four → two → four slots. Per-slot bonuses, dormant history, inspection output, actual inventory capacity, and batch-budget accounting are checked. |
 | `late_insert` | An empty capped host keeps receiving visits while its surface progresses. Later insertion keeps the slot bonus, earns nothing from already-observed empty intervals, and begins earning from new work without rebuilding tracking. |
 | `turrets` | One of two guns shoots a biter while production is idle. In the base suite both guns wait for production. With Space Age the fixture selects damage mode and only the firing gun upgrades, even after production starts. |
-| `earned_reload` | Reloading preserves the next scheduled batch, failed-roll bonus and meter bookmarks. Checks the 0–3 tick delay, zero idle credit and elapsed time when work resumes. Base tests use the shipped flat default. Space Age tests use the square root of the producer's actual crafting speed. |
-| `migration` | Checks conversion of 2.5.1 Startup settings to Map settings, including 350% difficulty rounded down to Very high (200%), independent modules, hidden qualities, Damage mode and a custom damage threshold. Checks the turret limit and bonuses for a machine, a gun and occupied, empty and dormant module slots. Base converts 6% over two hours to 3% per hour. Space Age converts 0.0001% over 1,000 hours to 0.0000001% per hour. |
-| `map_edits` | Selects Medium difficulty, sets the hourly chance to 0.000000123456789%, changes hidden quality settings and toggles independent modules off and on. Checks precision and preserved bonuses. Lowers the turret damage threshold and waits a full batch to check that past damage earns no extra progress. The graphical settings dialog requires separate client testing. |
+| `earned_reload` | Reloading preserves the next scheduled batch, failed-roll bonus and meter bookmarks. Checks the 0–3 tick delay, zero idle credit and elapsed time when work resumes. With Upgrade Cost Increase set to 20%, the rare producer needs 1.44× the normal work in the base suite (compounding) and 1.4× in Space Age (linear). Only Space Age also scales progress by the square root of crafting speed. |
+| `migration` | Checks conversion of 2.5.1 Startup settings to Map settings, including 350% rounded down to 200% with compounding, independent modules, hidden qualities, Damage mode and a custom damage threshold. Checks the turret limit and bonuses for a machine, a gun and occupied, empty and dormant module slots. Base converts 6% over two hours to 3% per hour. Space Age converts 0.0001% over 1,000 hours to 0.0000001% per hour. |
+| `map_edits` | Changes Upgrade Cost Increase to 50% and then turns off Upgrade Cost Scaling. Verifies that rare machines go from 9× to 2.25× to 1× the normal work. Sets the hourly chance to 0.000000123456789%, changes hidden quality settings and toggles independent modules off and on. Checks precision and preserved bonuses. Lowers the turret damage threshold and waits a full batch to check that past damage earns no extra progress. The graphical settings dialog requires separate client testing. |
 | `migrated_reload` | Checks the same settings and bonuses after another load. New damage must upgrade the gun without advancing production. |
 | `upgrade_sounds` | Registers the vanilla speaker samples and validates all 385 selectable sound paths through the real engine, without requiring connected players. |
 | `infrastructure` | Checks disabled defaults, runtime rescans, new builds, quality caps and replacement tracking. Checks underground belt catch-up from either end, alert counts, inventories, linked entities and pending orders. With Space Age, checks attached cargo bays and the last cargo slot. |
@@ -153,9 +153,11 @@ Use a disposable profile with the working mod and Space Age enabled. From the
 main menu, set an hourly chance of 7.5% in **Settings → Mod settings → Map**.
 Start a new game and check the same field. Then load a copy of the Space Age
 runner's `migration/user/saves/qc-legacy.zip` without the test fixture mod.
-Keep the current mods when prompted. On the Map tab, change only difficulty
-scaling and apply. Reopen the dialog and check that the rate still represents
-0.0000001%. Edit it to 0.0000002%, apply, save and reload to check it again.
+Keep the current mods when prompted. On the Map tab, check that **Upgrade Cost
+Scaling** is **Compounding** and **Upgrade Cost Increase** is **200%**. Change only
+**Upgrade Cost Scaling** to **None** and apply. Reopen the dialog and check that
+**Upgrade Cost Increase** is still **200%** and the hourly chance still represents 0.0000001%.
+Edit the chance to 0.0000002%, apply, save and reload to check it again.
 The headless cases exercise persistence and live changes independently of
 the text field's formatting and input handling.
 
@@ -212,8 +214,8 @@ idle and suspended samples, machine inspection and surface moves.
 Both turret modes are checked during idle periods, combat and simultaneous
 production and combat. Tests verify inspection, fractional damage chances and
 the progress of inserters and independent modules on the same surface.
-Configuration tests load the shipped settings and check each difficulty preset,
-rounding between presets, hidden quality changes and paused bonuses on capped
+Configuration tests load the shipped settings and check each cost scaling mode,
+extra work percentages, rounding between presets, hidden quality changes and paused bonuses on capped
 module hosts. They check that rebuilding tracking preserves custom damage
 values and upgrade limits on existing saves.
 They also check a half-idle machine on a repeating cycle and a queue with

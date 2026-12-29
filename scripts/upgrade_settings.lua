@@ -4,9 +4,9 @@ local upgrade_settings = {}
 
 local accumulation_rates = {none = 0, low = 20, medium = 50, high = 100}
 
--- Extra work per quality level, stored as a fraction in both old and new saves.
-local difficulty_costs = {
-  none = 0, ["very-low"] = 0.1, low = 0.2, medium = 0.5,
+-- Keep the saved preset names even though the menu shows just percentages.
+local cost_presets = {
+  ["very-low"] = 0.1, low = 0.2, medium = 0.5,
   high = 1, ["very-high"] = 2, extreme = 5, maximum = 10,
 }
 
@@ -17,10 +17,25 @@ local tracking_settings = {
   ["quality_control_hidden_qualities_sticky"] = "sticky_hidden_qualities",
 }
 
-local function update_quality_multipliers(cost)
+local function quality_multiplier(scaling, cost, level)
+  if scaling == "linear" then
+    return 1 + cost * level
+  elseif scaling == "compounding" then
+    return (1 + cost) ^ level
+  end
+  return 1
+end
+
+-- Read both settings together and update the table held by the processing loop.
+local function read_quality_cost(config)
+  local scaling = settings.global["quality-cost-scaling"].value
+  local cost = cost_presets[settings.global["quality-increase-cost"].value]
+  config.quality_cost_scaling = scaling
+  config.quality_increase_cost = cost
+
   local quality = prototypes.quality["normal"]
   while quality do
-    storage.quality_multipliers[quality.level] = (1 + cost) ^ quality.level
+    storage.quality_multipliers[quality.level] = quality_multiplier(scaling, cost, quality.level)
     quality = quality.next
   end
 end
@@ -32,13 +47,6 @@ local readers = {
   ["quality-chance-accumulation-rate"] = function(config, value)
     config.accumulation_percentage = accumulation_rates[value]
   end,
-  ["quality-increase-cost"] = function(config, value)
-    local cost = difficulty_costs[value]
-    if config.quality_increase_cost ~= cost then
-      config.quality_increase_cost = cost
-      update_quality_multipliers(cost)
-    end
-  end,
   ["crafting-speed-scaling"] = function(config, value)
     config.crafting_speed_scaling = value
   end,
@@ -46,6 +54,7 @@ local readers = {
 
 function upgrade_settings.read_all(config)
   storage.quality_multipliers = {}
+  read_quality_cost(config)
   for name, field in pairs(tracking_settings) do
     config[field] = settings.global[name].value
   end
@@ -61,7 +70,9 @@ end
 
 function upgrade_settings.on_setting_changed(name)
   local read = readers[name]
-  if read then
+  if name == "quality-cost-scaling" or name == "quality-increase-cost" then
+    read_quality_cost(storage.config.settings_data)
+  elseif read then
     read(storage.config.settings_data, settings.global[name].value)
   end
 end
@@ -84,15 +95,19 @@ local function previous_speed_scaling(previous)
   return previous.manufacturing_minutes_for_change and "none" or "linear"
 end
 
--- Pick the highest preset that won't make the save harder.
-local function difficulty_preset(previous_cost)
-  local choice = "none"
-  for name, cost in pairs(difficulty_costs) do
-    if cost <= previous_cost and cost > difficulty_costs[choice] then
+-- Older saves always compounded. Round down to the nearest preset and
+-- disable scaling if even the smallest increase would make the save harder.
+function upgrade_settings.migrate_quality_cost(previous)
+  if not previous or previous.quality_cost_scaling or not previous.quality_increase_cost then return end
+
+  local choice
+  for name, cost in pairs(cost_presets) do
+    if cost <= previous.quality_increase_cost and (not choice or cost > cost_presets[choice]) then
       choice = name
     end
   end
-  return choice
+  set_map_value("quality-cost-scaling", choice and "compounding" or "none")
+  set_map_value("quality-increase-cost", choice)
 end
 
 -- Convert the old records before the single configuration rebuild. Only the
@@ -102,9 +117,6 @@ function upgrade_settings.migrate(previous, entities)
     set_map_value(name, previous[field])
   end
   set_map_value("turret-damage-per-manufacturing-hour", previous.turret_damage_per_manufacturing_hour)
-  if previous.quality_increase_cost then
-    set_map_value("quality-increase-cost", difficulty_preset(previous.quality_increase_cost))
-  end
 
   -- Before the mode selector, turrets always used their own damage, even
   -- when the separate switch for contributing to other buildings was off.

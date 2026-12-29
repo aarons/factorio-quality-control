@@ -21,11 +21,19 @@ data:extend({
     },
     {
         type = "string-setting",
-        name = "quality-increase-cost",
+        name = "quality-cost-scaling",
         setting_type = "runtime-global",
         default_value = "none",
-        allowed_values = {"none", "very-low", "low", "medium", "high", "very-high", "extreme", "maximum"},
+        allowed_values = {"none", "linear", "compounding"},
         order = "a-2"
+    },
+    {
+        type = "string-setting",
+        name = "quality-increase-cost",
+        setting_type = "runtime-global",
+        default_value = "medium",
+        allowed_values = {"very-low", "low", "medium", "high", "very-high", "extreme", "maximum"},
+        order = "a-2a"
     },
     {
         type = "string-setting",

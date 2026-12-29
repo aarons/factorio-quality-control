@@ -12,6 +12,9 @@ remote.add_interface("qc-test", {
   cached_settings = function()
     return storage.config.settings_data
   end,
+  quality_multiplier = function(quality)
+    return storage.quality_multipliers[prototypes.quality[quality].level]
+  end,
   set_map_setting = function(name, value)
     settings.global[name] = {value = value}
   end,

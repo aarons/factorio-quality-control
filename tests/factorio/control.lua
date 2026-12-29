@@ -5,10 +5,13 @@ local infrastructure = require("infrastructure")
 local loaded_checkpoint = false
 local BONUS = {11, 22, 33, 44}
 local HOURLY_CHANCE = 1000
+local COST_SCALING = script.active_mods["space-age"] and "linear" or "compounding"
 
 local function credits_per_tick(machine)
   local multiplier = script.active_mods["space-age"] and math.sqrt(machine.crafting_speed) or 1
-  return multiplier / (216000 * 1.2 ^ machine.quality.level)
+  -- At rare, two 20% increases add up to 40% or compound to 44%.
+  local work = COST_SCALING == "linear" and 1.4 or 1.44
+  return multiplier / (216000 * work)
 end
 
 local function check(condition, message)
@@ -72,14 +75,16 @@ script.on_init(function()
   check(settings.global["crafting-speed-scaling"].value == expected_scaling, "unexpected crafting speed scaling")
   check(settings.global["percentage-chance-of-change"].value == HOURLY_CHANCE, "unexpected hourly chance")
   check(settings.global["quality-chance-accumulation-rate"].value == "high", "unexpected accumulation")
-  check(settings.global["quality-increase-cost"].value == "low", "unexpected difficulty preset")
+  check(settings.global["quality-cost-scaling"].value == COST_SCALING, "unexpected upgrade cost scaling")
+  check(settings.global["quality-increase-cost"].value == "low", "unexpected extra work")
   check(settings.global["change-modules-with-entity"].value == "independent", "unexpected module mode")
   check(settings.global["quality_control_skip_hidden_qualities"].value, "expected to skip hidden qualities")
   check(settings.global["quality_control_hidden_qualities_sticky"].value == false, "unexpected sticky qualities")
   check(settings.global["turret-damage-per-manufacturing-hour"].value == 18000, "unexpected damage threshold")
   local cached = remote.call("qc-test", "cached_settings")
   check(cached.base_percentage_chance == HOURLY_CHANCE and cached.accumulation_percentage == 100
-    and cached.quality_increase_cost == 0.2 and cached.crafting_speed_scaling == expected_scaling
+    and cached.quality_cost_scaling == COST_SCALING and cached.quality_increase_cost == 0.2
+    and cached.crafting_speed_scaling == expected_scaling
     and cached.change_modules_with_entity == "independent" and cached.skip_hidden_qualities
     and cached.sticky_hidden_qualities == false and cached.turret_damage_per_manufacturing_hour == 18000,
     "new game ignored the selected Map defaults")
@@ -319,7 +324,7 @@ local function earned_reload()
     check(interval >= 1 and interval <= 4, "earned_reload: invalid delay between passes")
     if sample.meter > previous.meter then
       local ticks = sample.last_checked_tick - previous.last_checked_tick
-      near(sample.meter - previous.meter, ticks * credits_per_tick(case.producer),
+      near((sample.meter - previous.meter) / credits_per_tick(case.producer), ticks,
         "earned_reload: expected credit for the elapsed ticks since the previous sample")
     end
     storage.previous_sample = sample

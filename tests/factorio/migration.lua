@@ -6,6 +6,11 @@ local hours = slow and 1000 or 2
 local migrated_chance = (slow and 0.0001 or 6) / hours
 local edited_chance = 0.000000123456789
 
+-- Rare is two levels above normal. Each edit changes just one setting.
+local migrated_cost = {scaling = "compounding", preset = "very-high", extra = 2, rare = 9}
+local reduced_cost = {scaling = "compounding", preset = "medium", extra = 0.5, rare = 2.25}
+local unscaled_cost = {scaling = "none", preset = "medium", extra = 0.5, rare = 1}
+
 local function check(condition, message)
   assert(condition, "QC_TEST FAIL: migration: " .. message)
 end
@@ -95,19 +100,22 @@ local function verify_tracking(module_mode, skip_hidden, sticky_hidden, threshol
   near(gun.failure_bonus, 1.7 / hours, "turret bonus")
 end
 
-local function verify_migration(expected_chance, preset, cost)
+local function verify_migration(expected_chance, cost)
   local chance = settings.global["percentage-chance-of-change"].value
   check(chance == expected_chance, "hourly chance lost precision")
   check(settings.global["quality-chance-accumulation-rate"].value == "medium", "accumulation changed")
-  check(settings.global["quality-increase-cost"].value == preset, "wrong difficulty preset")
+  check(settings.global["quality-cost-scaling"].value == cost.scaling, "wrong upgrade cost scaling")
+  check(settings.global["quality-increase-cost"].value == cost.preset, "wrong extra work")
   check(settings.global["crafting-speed-scaling"].value == (slow and "none" or "linear"), "speed changed")
   check(settings.global["turret-upgrade-behavior"].value == "damage", "lost damage mode")
   check(settings.global["upgrade-limit-turrets"].value == "custom-b", "lost custom turret limit")
   local cached = remote.call("qc-test", "cached_settings")
-  check(cached.base_percentage_chance == chance and cached.quality_increase_cost == cost,
+  check(cached.base_percentage_chance == chance and cached.quality_cost_scaling == cost.scaling
+    and cached.quality_increase_cost == cost.extra,
     "cached settings differ from the Map settings")
+  near(remote.call("qc-test", "quality_multiplier", "rare"), cost.rare, "rare work multiplier")
   verify_tracking("independent", true, false, 5)
-  log("QC_TEST hourly chance " .. chance .. "%, difficulty " .. preset)
+  log("QC_TEST hourly chance " .. chance .. "%, scaling " .. cost.scaling .. ", extra work " .. (cost.extra * 100) .. "%")
 end
 
 script.on_event(defines.events.on_tick, function()
@@ -116,21 +124,25 @@ script.on_event(defines.events.on_tick, function()
   elseif storage.phase == "migrated" and game.tick >= storage.upgrade_tick + 210 then
     -- Check after the first processing pass to catch payouts from old work.
     -- The former 350% setting rounds down to the 200% preset.
-    verify_migration(migrated_chance, "very-high", 2)
+    verify_migration(migrated_chance, migrated_cost)
     log("QC_TEST PASS migration")
     storage.phase = "checkpoint"
     game.server_save("qc-migrated")
     log("QC_TEST CHECKPOINT migrated Map preferences")
   elseif storage.phase == "checkpoint" and loaded_checkpoint then
-    verify_migration(migrated_chance, "very-high", 2)
+    verify_migration(migrated_chance, migrated_cost)
     remote.call("qc-test", "set_map_setting", "quality-increase-cost", "medium")
     storage.phase = "changed_cost"
   elseif storage.phase == "changed_cost" then
-    verify_migration(migrated_chance, "medium", 0.5)
+    verify_migration(migrated_chance, reduced_cost)
+    remote.call("qc-test", "set_map_setting", "quality-cost-scaling", "none")
+    storage.phase = "changed_scaling"
+  elseif storage.phase == "changed_scaling" then
+    verify_migration(migrated_chance, unscaled_cost)
     remote.call("qc-test", "set_map_setting", "percentage-chance-of-change", edited_chance)
     storage.phase = "changed_chance"
   elseif storage.phase == "changed_chance" then
-    verify_migration(edited_chance, "medium", 0.5)
+    verify_migration(edited_chance, unscaled_cost)
     remote.call("qc-test", "set_map_setting", "change-modules-with-entity", "disabled")
     remote.call("qc-test", "set_map_setting", "quality_control_skip_hidden_qualities", false)
     remote.call("qc-test", "set_map_setting", "quality_control_hidden_qualities_sticky", true)
