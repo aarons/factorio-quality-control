@@ -55,15 +55,6 @@ data:extend({
     },
     {
         type = "int-setting",
-        name = "secondary-progression-rate",
-        setting_type = "runtime-global",
-        default_value = 100,
-        min_value = 0,
-        max_value = 100000,
-        order = "a-0"
-    },
-    {
-        type = "int-setting",
         name = "batch-entities-per-tick",
         setting_type = "runtime-global",
         default_value = 10,
@@ -553,6 +544,16 @@ data:extend({
         hidden = true,
         order = "d-24"
     },
+
+    -- Turret upgrades
+    {
+        type = "string-setting",
+        name = "turret-upgrade-behavior",
+        setting_type = "startup",
+        default_value = "factory-activity",
+        allowed_values = {"factory-activity", "damage"},
+        order = "d-24a"
+    },
     {
         type = "double-setting",
         name = "turret-damage-per-manufacturing-hour",
@@ -560,13 +561,6 @@ data:extend({
         default_value = 36000,
         min_value = 1,
         max_value = 10000000,
-        order = "d-24a"
-    },
-    {
-        type = "bool-setting",
-        name = "turrets-contribute-credits",
-        setting_type = "startup",
-        default_value = false,
         order = "d-24b"
     }
 })

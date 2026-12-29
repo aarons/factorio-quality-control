@@ -1,4 +1,4 @@
-This mod adds a chance for machines to upgrade in quality as they work.
+Your factory has a chance to improve in quality as it works. The busier your factory is, the more opportunities it has to upgrade.
 
 Quality Control periodically checks which machines are working. By default, an assembler making iron gears has the same chance per hour as one making science packs.
 
@@ -47,7 +47,11 @@ It will update ghosts to match items available in logistic storage. It can also 
 ## Turrets
 ---
 
-New for version 2.1.0 - turrets generate upgrades by dealing damage. The default value is calculated as 36,000 damage, the equivalent of an hour of piercing ammo production at crafting speed 1.
+By default, turrets upgrade from factory activity on their surface, just like inserters. They can upgrade without firing, but combat alone won't advance them.
+
+In **Mod settings → Startup → Turret Upgrade Behavior**, choose **Turrets upgrade by dealing damage** to let each turret earn upgrades from its own damage even when production stops. **Damage per Upgrade Chance** defaults to 36,000 damage for one hour of progress. Half that damage gives half the chance.
+
+In either mode, turrets have no effect on how quickly other buildings upgrade.
 
 ## Notifications
 ---
@@ -99,7 +103,7 @@ Some modded entities don't do well with quality changes. This mod is generally s
 
 In general, this mod avoids altering hidden or indestructible entities in the game.
 
-**Optional infrastructure upgrades**
+**Optional upgrades**
 
 Belts, pipes, storage tanks, chests, cargo landing pads and bays, train stops and signals, combinators, display panels, programmable speakers and burner generators start disabled. Selector combinators and display panels share the existing combinator upgrade limit. In Mod settings → Map, raise a group's upgrade limit above Common to try it. Factorio upgrades both ends of a connected underground belt together.
 

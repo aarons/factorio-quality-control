@@ -4,7 +4,7 @@
   "title": "Quality Control",
   "author": "raley",
   "homepage": "https://github.com/aarons/factorio-quality-control",
-  "description": "Machines have a chance to improve in quality while they work. Quality Control is highly configurable, performant, and works well with other quality mods.",
+  "description": "Your factory has a chance to improve in quality as it works. The busier your factory is, the more opportunities it has to upgrade. Quality Control is highly configurable, performant, and works well with other quality mods.",
   "factorio_version": "2.1",
   "dependencies": [
     "base",

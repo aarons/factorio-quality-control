@@ -1,6 +1,6 @@
 # Quality Control - Factorio Mod
 
-A Factorio mod that adds a chance for machines to upgrade in quality as they work.
+Your factory has a chance to improve in quality as it works. The busier your factory is, the more opportunities it has to upgrade.
 
 ## How It Works
 
@@ -12,25 +12,27 @@ Machines can upgrade on any check. If a machine runs for an hour without an upgr
 
 ### Entity Support
 
-The mod tracks two categories of entities with different quality management approaches:
-
-**Primary Entities** (control.lua):
-- Assembling machines, furnaces and rocket silos progress while they're working.
-- Turrets progress by dealing damage. By default, 36,000 damage counts as one hour. In startup settings you can let turrets help the rest of the factory upgrade too.
-
-**Secondary Entities** (control.lua):
-- Entities whose work the mod can't measure directly
+- Manufacturing: assembling machines, furnaces, rocket silos
 - Infrastructure: mining drills, labs, inserters, pumps, radar, roboports
 - Power: electric poles, solar panels, accumulators, generators, reactors
-- Defense: walls, gates
+- Defense: turrets, walls, gates
 - Logic: combinators, display panels, beacons, speakers
 - Space Age: lightning rods, asteroid collectors, thrusters
 
-Secondary entities keep pace with the average production machine on their surface. Building another thousand inserters won't slow down the ones you already have. See the Technical Details section below for how this works.
+Assembling machines, furnaces and rocket silos make progress while they're working. Buildings like inserters and power poles upgrade as those machines work on the same surface. Building another thousand inserters won't slow down the ones you already have.
 
-### Optional infrastructure upgrades
+### Turrets
 
-In **Mod settings → Map**, raise a group's upgrade limit above **Common** to enable it. The following groups start disabled and use the same secondary progression as inserters.
+Choose how turrets upgrade in **Mod settings → Startup → Turret Upgrade Behavior**. Existing saves start with the new default and keep any custom damage value.
+
+- **Turrets upgrade from factory activity** (default). Turrets make progress just like inserters, even when they aren't firing. If production stops on their surface, combat alone won't advance them.
+- **Turrets upgrade by dealing damage**. Each turret earns upgrade chances from its own damage, even when the factory is idle. **Damage per Upgrade Chance** defaults to 36,000 damage for one hour of progress. Half that damage gives half the chance.
+
+In either mode, turrets have no effect on how quickly other buildings upgrade.
+
+### Optional upgrades
+
+In **Mod settings → Map**, raise a group's upgrade limit above **Common** to enable it. The following groups start disabled and upgrade from factory activity just like inserters.
 
 - Belts, including underground belts, splitters, linked belts and loaders
 - Pipes, including underground pipes and valves
@@ -64,7 +66,7 @@ Choose **Mod settings → Startup → Crafting Speed Scaling** to change the cra
 | Square root | 1× | 2× | 8× |
 | Linear | 1× | 4× | 64× |
 
-The multiplier has no cap. With scaling enabled, crafting speeds below 1 slow progression. The same multiplier affects the machine's contribution to the surface meter.
+The multiplier has no cap. With scaling enabled, crafting speeds below 1 slow progression. Speed scaling also affects upgrades for other buildings on the same surface.
 
 Checks use the current status and speed for the whole interval. A short burst of activity can count for the entire interval or be missed altogether. More frequent checks give a finer estimate. An existing machine starts fresh when tracking is rebuilt, with no bonus for products made before the scan.
 
@@ -121,10 +123,9 @@ The `change-modules-with-entity` setting has four options:
 - Ensures modules stay at the same quality as their host machine after upgrades
 
 **Independent**:
-- Each occupied module slot gets its own roll using the surface's secondary progression, including in production machines. Host quality and host success do not determine module chances.
+- Each occupied module slot gets its own roll based on factory activity on the same surface. This also applies to modules in production machines. Host quality and host success do not determine module chances.
 - Each slot retains its own failure bonus when emptied or refilled. Empty slots earn no new progress. Modules moved between machines inherit the destination slot's bonus.
 - Capped machines remain tracked so modules inserted later can upgrade. A Common machine limit disables both machine and module upgrades; other machine limits apply only to the machine.
-- Secondary Progression Rate controls module progression too; zero pauses it.
 - The batch budget counts the machine and every current module slot, including empty or capped slots. Each machine and all its slots finish together, so the final group can exceed the budget.
 - When Quality Control upgrades a machine, bonuses survive by slot index. Only current inventory slots are processed or shown by inspection; bonuses for lost slots remain dormant and resume if those slots return. Newly gained indices start at zero.
 - Ordinary machine replacements (including upgrade planners), configuration rebuilds, and the reset command may reset bonuses. Save/load preserves them. Module slots keep their bonuses but skip any progress recorded while the machine is marked for upgrade or deconstruction.
@@ -181,7 +182,8 @@ Select any tracked entity and press the hotkey to see:
 - Upgrade chance per hour, including any increase from failed attempts
 - Time counted toward that increase
 - Current upgrade speed for assemblers, furnaces and rocket silos, including those at their upgrade limit
-- Progress since the last check for eligible secondary entities
+- Progress since the last check for buildings that upgrade from factory activity, including turrets in the default mode
+- Progress from damage for turrets set to upgrade by dealing damage
 
 Progress is shown in hours. At 2× speed, a machine makes half an hour of progress in 15 minutes.
 
@@ -203,7 +205,8 @@ The mod also automatically reinitializes if it detects corruption in the trackin
 - **Crafting Speed Scaling** chooses None, Cube root, Square root or Linear
 - **Time Increase per Quality Level** slows down upgrades at higher qualities
 - **Chance Increase After Failed Attempts** sets how quickly the chance goes up (None/Low/Medium/High)
-- **Secondary Progression Rate** sets the pace of infrastructure upgrades relative to production machines on the same surface (0%–100,000%, changeable mid-game)
+- **Turret Upgrade Behavior** chooses between factory activity and damage dealt
+- **Damage per Upgrade Chance** sets how much damage counts as one hour of progress in damage mode
 - **Batch settings** control the number of entities processed and the ticks between batches
 - **Alert Settings**: Toggle console messages and/or map pings for quality changes
 
@@ -222,28 +225,6 @@ Some test results on an m2 mac:
 - Bumping up to 100 units per 1 tick had no noticeable impact.
 
 - Bumping up to 1000 units introduced some noticeable lag, and higher values did even more so. Spreading out the units processed into large groups created lag spikes, which causes the game to stutter. So I wouldn't recommend something like 100k every 60 ticks. It's better to do fewer units more frequently.
-
-
-## Technical Details: Secondary-Entity Upgrade Algorithm
-
-This may be interesting to only a few, but here is how the upgrade system works.
-
-The mod tracks two types of entities: primary entities (assemblers, furnaces, rocket silos, turrets) that have a way to measure their work, and secondary entities (like inserters, power poles, etc.) that don't. The goal is to keep secondary entities upgrading at about the same rate as the machines around them, so that if all assemblers work their way up to legendary then other entities will also achieve legendary at about the same time.
-
-Each surface has a meter that tracks the progress of the *average* primary entity there. Each time the mod checks a primary entity, it divides that entity's progress since the last check by the number of contributing primary entities and adds the result to the meter. Turrets only count if **Turrets Contribute to Other Factory Upgrades** is enabled.
-
-It works like an electricity meter. Each secondary entity remembers its last reading and uses the difference the next time it's checked.
-
-Say you have four assemblers and only one runs for an hour. The meter advances by a quarter of an hour, so each inserter makes 15 minutes of progress. An inserter checked once that hour makes just as much progress as one checked four times, whether you have ten inserters or ten thousand.
-
-A few consequences of this design:
-
-- Primary entities at max quality keep contributing to the meter, so late-game infrastructure keeps progressing.
-- Mostly-idle primary entities lower the surface average, slowing secondary progression - a busy factory advances its infrastructure faster than a stalled one.
-- A surface with no primary entities has a frozen meter, so its secondary entities never advance: nothing is manufacturing there, so nothing improves there.
-- A new secondary entity starts at the current meter reading. Adding the mod to a mature save doesn't trigger a burst of upgrades.
-
-You can change **Secondary Progression Rate** mid-game. At 100% (the default), secondary entities keep pace with the average primary entity. Set it to 0% to pause their progress or 200% to double their speed.
 
 
 ## Developer Workflow

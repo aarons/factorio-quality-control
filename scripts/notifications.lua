@@ -212,10 +212,9 @@ function notifications.show_entity_quality_info(player, get_entity_info)
 
     if is_enabled and can_change_quality then
       table.insert(info_parts, {"quality-control.next-chance-to-change", string.format("%.2f", math.min(100, entity_info.chance_to_change))})
-      if not entity_info.is_primary then
+      if not entity_info.is_primary and not entity_info.uses_turret_damage then
         local meter = storage.surface_meters[entity_info.surface_index] or 0
-        local rate_multiplier = settings.global["secondary-progression-rate"].value / 100
-        local credits_available = (meter - entity_info.last_seen_meter) * rate_multiplier
+        local credits_available = meter - entity_info.last_seen_meter
         table.insert(info_parts, {"quality-control.credits-available", format_number_with_commas(credits_available, 2)})
       end
       if storage.config.settings_data.accumulation_percentage > 0 then
@@ -224,18 +223,17 @@ function notifications.show_entity_quality_info(player, get_entity_info)
       end
     elseif is_enabled then
       table.insert(info_parts, {"quality-control.entity-at-quality-limit"})
-      if entity_info.is_turret then
-        local hours_needed = storage.quality_multipliers[selected_entity.quality.level]
-        local credits_earned = progression.turret_hours(selected_entity) / hours_needed
-        table.insert(info_parts, {"quality-control.credits-earned", format_number_with_commas(credits_earned, 2)})
-      end
     else
       -- entity is not enabled for quality control tracking
       table.insert(info_parts, {"quality-control.entity-type-disabled"})
     end
 
-    -- Even capped machines keep contributing to their surface.
-    if entity_info.is_primary and not entity_info.is_turret then
+    if entity_info.uses_turret_damage then
+      local hours_needed = storage.quality_multipliers[selected_entity.quality.level]
+      local credits_earned = progression.turret_hours(selected_entity) / hours_needed
+      table.insert(info_parts, {"quality-control.credits-earned", format_number_with_commas(credits_earned, 2)})
+    elseif entity_info.is_primary then
+      -- Even capped machines keep contributing to their surface.
       local rate = 0
       if not selected_entity.to_be_deconstructed() and not selected_entity.to_be_upgraded() then
         rate = progression.machine_rate(selected_entity) / storage.quality_multipliers[selected_entity.quality.level]

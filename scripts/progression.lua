@@ -1,4 +1,4 @@
--- Primary entities earn progression from sampled working time or turret damage.
+-- Sample production time and, when enabled, individual turret damage.
 local progression = {}
 
 local ticks_per_hour = 60 * 60 * 60
@@ -28,22 +28,21 @@ function progression.turret_hours(entity)
   return entity.damage_dealt / turret_damage_per_hour
 end
 
-function progression.sample_hours(entity_info, tick)
-  local entity = entity_info.entity
-  if entity_info.is_turret then
-    local hours = progression.turret_hours(entity)
-    local previous = entity_info.last_damage_hours or hours
-    entity_info.last_damage_hours = hours
-    return math.max(0, hours - previous)
-  end
+function progression.sample_turret_hours(entity_info)
+  local hours = progression.turret_hours(entity_info.entity)
+  local previous = entity_info.last_damage_hours or hours
+  entity_info.last_damage_hours = hours
+  return math.max(0, hours - previous)
+end
 
+function progression.sample_machine_hours(entity_info, tick)
   -- The current status and speed represent the interval since this machine's
   -- last visit. Even an idle sample consumes its interval. Older saves with
   -- no timestamp start here, without claiming any time before this visit.
   local previous = entity_info.last_checked_tick or tick
   entity_info.last_checked_tick = tick
   if tick <= previous then return 0 end
-  return (tick - previous) / ticks_per_hour * progression.machine_rate(entity)
+  return (tick - previous) / ticks_per_hour * progression.machine_rate(entity_info.entity)
 end
 
 return progression

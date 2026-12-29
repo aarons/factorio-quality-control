@@ -33,8 +33,7 @@ end
 function module_upgrades.process(entity_info, inventory, suspended, changes)
   module_upgrades.initialize_state(entity_info)
   local meter = storage.surface_meters[entity_info.surface_index] or 0
-  local credits = (meter - entity_info.module_last_seen_meter)
-    * settings.global["secondary-progression-rate"].value / 100
+  local credits = meter - entity_info.module_last_seen_meter
   entity_info.module_last_seen_meter = meter
   if not inventory then return 0 end
 

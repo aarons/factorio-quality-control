@@ -167,6 +167,12 @@ local function migrate_upgrade_limits_to_runtime_settings()
   end
   storage.upgrade_limits_migrated = true
 
+  -- Games started with runtime limits can already have custom values even
+  -- if they have never run this migration. Only import pre-2.2 settings.
+  if storage.config and storage.config.upgrade_limit_levels then
+    return
+  end
+
   local level_to_limit_value = {"common", "uncommon", "rare", "epic", "legendary"}
   -- Old numeric limits above legendary have no named tier, so they are
   -- preserved by assigning them to the custom a/b/c slots. There are four old
@@ -198,63 +204,23 @@ local function migrate_upgrade_limits_to_runtime_settings()
   end
 end
 
--- Primary entities earn credits from working time or damage dealt.
-local primary_entity_types = {
-  "assembling-machine", "furnace", "rocket-silo",
-  "turret", "ammo-turret", "electric-turret", "fluid-turret", "artillery-turret"
-}
-
-local function build_entity_type_lists()
-  local primary_types = {}
-  local secondary_types = {}
-  local all_tracked_types = {table.unpack(primary_entity_types)} -- always include primary types since they are the only ones to generate quality change events
-
-  -- Build lists by checking individual entity type settings
+local function build_and_store_config()
+  local config = {
+    all_tracked_types = {},
+    is_tracked_type = {},
+    can_attempt_quality_change = {},
+    upgrade_limit_levels = {}
+  }
   for entity_type, setting_name in pairs(entity_to_setting_map) do
-    if get_upgrade_limit_level(setting_name) > 1 then
-      if entity_type == "assembling-machine" or entity_type == "furnace" or entity_type == "rocket-silo"
-        or entity_type == "turret" or entity_type == "ammo-turret" or entity_type == "electric-turret"
-        or entity_type == "fluid-turret" or entity_type == "artillery-turret" then
-        table.insert(primary_types, entity_type)
-      else
-        table.insert(secondary_types, entity_type)
-      end
-      table.insert(all_tracked_types, entity_type)
+    local limit = get_upgrade_limit_level(setting_name)
+    config.upgrade_limit_levels[entity_type] = limit
+    config.can_attempt_quality_change[entity_type] = limit > 1
+    -- Production machines drive surface progression even with upgrades disabled.
+    if limit > 1 or core.is_primary_type(entity_type) then
+      table.insert(config.all_tracked_types, entity_type)
+      config.is_tracked_type[entity_type] = true
     end
   end
-
-  return primary_types, secondary_types, all_tracked_types
-end
-
-local function build_and_store_config()
-  if not storage.config then
-    storage.config = {}
-  end
-
-  local primary_types, secondary_types, all_tracked_types = build_entity_type_lists()
-  storage.config.primary_types = primary_types
-  storage.config.secondary_types = secondary_types
-  storage.config.all_tracked_types = all_tracked_types
-
-  local is_tracked_type = {}
-  for _, entity_type in ipairs(all_tracked_types) do
-    is_tracked_type[entity_type] = true
-  end
-  storage.config.is_tracked_type = is_tracked_type
-
-  -- Store which entity types should be allowed to have quality changes attempted
-  local can_attempt_quality_change = {}
-  for entity_type, setting_name in pairs(entity_to_setting_map) do
-    can_attempt_quality_change[entity_type] = get_upgrade_limit_level(setting_name) > 1
-  end
-  storage.config.can_attempt_quality_change = can_attempt_quality_change
-
-  -- Max quality level each entity type will be raised to (limit of 1 = no upgrades)
-  local upgrade_limit_levels = {}
-  for entity_type, setting_name in pairs(entity_to_setting_map) do
-    upgrade_limit_levels[entity_type] = get_upgrade_limit_level(setting_name)
-  end
-  storage.config.upgrade_limit_levels = upgrade_limit_levels
 
   local settings_data = {}
   settings_data.manufacturing_hours_for_change = settings.startup["manufacturing-hours-for-change"].value
@@ -262,8 +228,8 @@ local function build_and_store_config()
   settings_data.quality_increase_cost = settings.startup["quality-increase-cost"].value / 100
   settings_data.base_percentage_chance = settings.startup["percentage-chance-of-change"].value
   settings_data.change_modules_with_entity = settings.startup["change-modules-with-entity"].value
+  settings_data.turret_upgrade_behavior = settings.startup["turret-upgrade-behavior"].value
   settings_data.turret_damage_per_manufacturing_hour = settings.startup["turret-damage-per-manufacturing-hour"].value
-  settings_data.turrets_contribute_credits = settings.startup["turrets-contribute-credits"].value
   settings_data.skip_hidden_qualities = settings.startup["quality_control_skip_hidden_qualities"].value
   settings_data.sticky_hidden_qualities = settings.startup["quality_control_hidden_qualities_sticky"].value
 
@@ -277,13 +243,14 @@ local function build_and_store_config()
   elseif accumulation_rate_setting == "high" then
     settings_data.accumulation_percentage = 100
   end
-  storage.config.settings_data = settings_data
+  config.settings_data = settings_data
 
   local quality_limit = prototypes.quality["normal"]
   while quality_limit.next do
     quality_limit = quality_limit.next
   end
-  storage.config.quality_limit = quality_limit
+  config.quality_limit = quality_limit
+  storage.config = config
 
   storage.quality_multipliers = {}
   local current_quality = prototypes.quality["normal"]

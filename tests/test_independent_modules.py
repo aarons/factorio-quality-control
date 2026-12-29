@@ -10,7 +10,9 @@ import pytest
     "slot_progression", "empty_and_resized_slots", "meter_rules", "quality_paths",
     "technical_failure", "batch_budget", "batch_schedule", "periodic_machine", "capped_and_disabled_hosts",
     "primary_secondary_credits", "replacement", "queue_removal", "legacy_modes",
-    "working_samples", "speed_scaling", "elapsed_time", "machine_inspection", "turret_damage",
+    "working_samples", "speed_scaling", "elapsed_time", "machine_inspection",
+    "turret_factory_activity", "turret_damage", "turret_damage_chance", "turret_inspection",
+    "configuration_rebuild", "legacy_upgrade_limits",
     "inspection", "lifecycle", "notifications", "failed_host_upgrade",
 ])
 def test_independent_modules(scenario):

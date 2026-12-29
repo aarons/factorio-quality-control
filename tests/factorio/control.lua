@@ -95,6 +95,18 @@ script.on_init(function()
   local sentinel = create(resize_surface, "beacon", 10, "uncommon")
   storage.capacity = {entity = resizing, id = resizing.unit_number, surface = resize_surface,
     sentinel = sentinel, stage = "shrink"}
+
+  -- Both turrets will upgrade on their first positive roll. Only one has ammo.
+  local range = surface("turrets")
+  local machine = producer(range)
+  machine.disabled_by_script = true
+  local firing = create(range, "gun-turret", 0)
+  local quiet = create(range, "gun-turret", 6)
+  remote.call("qc-test", "guarantee_host_upgrade", firing)
+  remote.call("qc-test", "guarantee_host_upgrade", quiet)
+  check(firing.insert{name = "firearm-magazine", count = 1} == 1, "turrets: load gun")
+  local target = assert(range.create_entity{name = "small-biter", position = {0, -10}, force = "enemy"})
+  storage.turrets = {surface = range, producer = machine, target = target}
 end)
 
 script.on_load(function()
@@ -232,8 +244,32 @@ local function late_insert()
   end
 end
 
+local function turrets()
+  if storage.passed.turrets then return end
+  local case = storage.turrets
+  if game.tick ~= 120 and game.tick ~= 150 then return end
+  local damage_mode = script.active_mods["space-age"] ~= nil
+  local firing = case.surface.find_entities_filtered{name = "gun-turret", position = {0, 0}}[1]
+  local quiet = case.surface.find_entities_filtered{name = "gun-turret", position = {6, 0}}[1]
+  check(firing and quiet, "turrets: lost a gun during replacement")
+  check(not case.target.valid, "turrets: gun did not defeat the biter")
+  local meter = snapshot(case.producer).meter
+  if game.tick == 120 then
+    near(meter, 0, "turrets: combat advanced factory progression")
+    check(firing.quality.name == (damage_mode and "uncommon" or "normal"), "turrets: wrong combat upgrade")
+    check(quiet.quality.name == "normal", "turrets: idle gun gained progress from another gun")
+    case.producer.disabled_by_script = false
+  else
+    check(meter > 0, "turrets: production did not start")
+    check(firing.quality.name == "uncommon", "turrets: firing gun failed to upgrade")
+    check(quiet.quality.name == (damage_mode and "normal" or "uncommon"), "turrets: wrong production upgrade")
+    case.producer.disabled_by_script = true
+    pass("turrets")
+  end
+end
+
 local function checkpoint()
-  if not (storage.passed.capped_host and storage.passed.capacity and storage.passed.late_insert) then return end
+  if not (storage.passed.capped_host and storage.passed.capacity and storage.passed.late_insert and storage.passed.turrets) then return end
   if game.tick <= storage.late.earned_tick + 20 then return end
   local case = storage.late
   storage.earned = snapshot(case.entity)
@@ -324,5 +360,6 @@ script.on_event(defines.events.on_tick, function()
   capped_host()
   capacity()
   late_insert()
+  turrets()
   checkpoint()
 end)

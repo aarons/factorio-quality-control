@@ -1,5 +1,5 @@
 -- Engine globals and randomness are replaced only in this isolated test process.
--- luacheck: globals game math defines
+-- luacheck: globals game math defines data script commands
 local core = require("scripts.core")
 local module_upgrades = require("scripts.module_upgrades")
 local notifications = require("scripts.notifications")
@@ -34,7 +34,7 @@ local function reset(mode)
   end
   local config = {
     change_modules_with_entity = mode or "independent", base_percentage_chance = 1,
-    accumulation_percentage = 100, turrets_contribute_credits = false,
+    accumulation_percentage = 100, turret_upgrade_behavior = "factory-activity",
     crafting_speed_scaling = "none", turret_damage_per_manufacturing_hour = 36000,
     skip_hidden_qualities = false, sticky_hidden_qualities = true,
   }
@@ -46,13 +46,13 @@ local function reset(mode)
     quality_multipliers = {[0] = 1, 1, 1, 1, 1},
     config = {settings_data = config, is_tracked_type = {}, can_attempt_quality_change = {}, upgrade_limit_levels = {}},
   }
-  for _, kind in ipairs({"beacon", "lab", "assembling-machine", "furnace", "rocket-silo", "ammo-turret", "electric-pole"}) do
+  for _, kind in ipairs({"beacon", "lab", "assembling-machine", "furnace", "rocket-silo", "ammo-turret", "inserter", "electric-pole"}) do
     storage.config.is_tracked_type[kind] = true
     storage.config.can_attempt_quality_change[kind] = true
     storage.config.upgrade_limit_levels[kind] = 999
   end
   settings = {
-    global = {["secondary-progression-rate"] = {value = 100}, ["batch-entities-per-tick"] = {value = 10}},
+    global = {["batch-entities-per-tick"] = {value = 10}},
     get_player_settings = function()
       local preferences = {["quality-change-entity-alerts-enabled"] = {value = true}, ["quality-change-aggregate-alerts-enabled"] = {value = true}}
       for _, style in ipairs({"chat", "gps", "floating-text", "halo", "rainbow", "badge", "bubbles", "sound"}) do
@@ -102,6 +102,9 @@ local function host(kind, quality, slots)
     prototype = {selectable_in_game = true, items_to_place_this = {{name = "beacon"}}, name = kind or "beacon"},
     inventory = slots, energy = 0, status = defines.entity_status.working, crafting_speed = 1,
   }
+  if kind == "ammo-turret" then
+    entity.status, entity.crafting_speed, entity.damage_dealt = nil, nil, 0
+  end
   entity.get_module_inventory = function() return entity.inventory end
   entity.to_be_deconstructed = function() return entity.suspended end
   entity.to_be_upgraded = function() return false end
@@ -193,20 +196,17 @@ function tests.meter_rules()
   local info = track(host(nil, nil, {stack("normal")}))
   visit(info, 100)
   equal(random_calls, 0)
-  settings.global["secondary-progression-rate"].value = 0
-  visit(info, 110)
-  settings.global["secondary-progression-rate"].value = 50
-  visit(info, 112)
+  visit(info, 101)
   equal(info.module_failure_bonuses[1], 1)
   visit(info, 150, true)
-  visit(info, 152)
+  visit(info, 151)
   equal(info.module_failure_bonuses[1], 2)
   info.entity.surface_index, info.entity.surface = 2, {index = 2, valid = true}
   storage.surface_meters[2] = 1000
   core.batch_process_entities()
   equal(info.module_failure_bonuses[1], 2)
   equal(info.module_last_seen_meter, 1000)
-  storage.surface_meters[2] = 1002
+  storage.surface_meters[2] = 1001
   core.batch_process_entities()
   equal(info.module_failure_bonuses[1], 3)
 end
@@ -513,26 +513,220 @@ function tests.machine_inspection()
   equal(printed[#printed][2], "0")
 end
 
+local function check_turret_progression(behavior)
+  reset()
+  storage.config.settings_data.turret_upgrade_behavior = behavior
+  core.initialize()
+  local damage_mode = behavior == "damage"
+  local machine = host("assembling-machine", "legendary", {stack("normal")})
+  machine.status = defines.entity_status.no_power
+  local machine_info = track(machine)
+  local turret = host("ammo-turret", "normal")
+  turret.damage_dealt = 72000
+  local firing = track(turret)
+  local quiet = track(host("ammo-turret", "normal"))
+  local inserter = track(host("inserter", "normal"))
+
+  -- Existing damage can increase the starting chance but never pays for a roll.
+  game.tick = ticks_per_hour
+  core.batch_process_entities()
+  equal(random_calls, 0)
+  equal(firing.chance_to_change, damage_mode and 3 or 1)
+  equal(storage.surface_primary_counts[1], 1)
+
+  -- Combat alone can only benefit the turret dealing the damage.
+  turret.damage_dealt = 90000
+  game.tick = game.tick + ticks_per_hour
+  core.batch_process_entities()
+  equal(random_calls, damage_mode and 1 or 0)
+  equal(firing.chance_to_change, damage_mode and 3.5 or 1)
+  equal(quiet.chance_to_change, 1)
+  equal(storage.surface_meters[1], nil)
+
+  -- Half an hour of production overlaps a quarter hour of combat progress.
+  machine.status = defines.entity_status.working
+  turret.damage_dealt = 99000
+  game.tick = game.tick + ticks_per_hour / 2
+  core.batch_process_entities()
+  equal(firing.chance_to_change, damage_mode and 3.75 or 1.5)
+  equal(quiet.chance_to_change, damage_mode and 1 or 1.5)
+  equal(storage.surface_meters[1], 0.5)
+  equal(inserter.chance_to_change, 1.5)
+  equal(machine_info.module_failure_bonuses[1], 0.5)
+
+  -- A moved turret can't claim work from another surface or its new home's past.
+  turret.surface_index, turret.surface = 2, {index = 2, valid = true}
+  storage.surface_meters[2] = 20
+  game.tick = game.tick + ticks_per_hour
+  core.batch_process_entities()
+  equal(storage.surface_primary_counts[1], 1)
+  equal(storage.surface_primary_counts[2] or 0, 0)
+  equal(firing.chance_to_change, damage_mode and 3.75 or 1.5)
+  core.on_entity_destroyed({entity = turret})
+  core.on_entity_destroyed({entity = quiet.entity})
+  equal(storage.surface_primary_counts[1], 1)
+end
+
+function tests.turret_factory_activity()
+  check_turret_progression("factory-activity")
+end
+
 function tests.turret_damage()
-  for _, contribute in ipairs({false, true}) do
+  check_turret_progression("damage")
+end
+
+function tests.turret_damage_chance()
+  -- At uncommon, 18,000 damage earns 0.25 hours, giving a 0.25% chance.
+  for _, sample in ipairs({0.0024, 0.0026}) do
     reset()
-    storage.config.settings_data.turrets_contribute_credits = contribute
+    storage.config.settings_data.turret_upgrade_behavior = "damage"
     storage.config.settings_data.crafting_speed_scaling = "linear"
+    storage.quality_multipliers[1] = 2
     core.initialize()
-    local turret = host("ammo-turret", "normal")
-    turret.status, turret.crafting_speed, turret.damage_dealt = nil, nil, 72000
+    local turret = host("ammo-turret", "uncommon")
     local info = track(turret)
-    game.tick = ticks_per_hour
+    turret.damage_dealt = 18000
+    roll = sample
     core.batch_process_entities()
-    equal(random_calls, 0)
-    equal(info.chance_to_change, 3)
+    equal(turret.replacement ~= nil, sample < 0.0025)
+    if not turret.replacement then equal(info.chance_to_change, 1.25) end
     equal(storage.surface_meters[1], nil)
-    turret.damage_dealt = 90000
-    game.tick = game.tick + 1
-    core.batch_process_entities()
-    equal(info.chance_to_change, 3.5)
-    equal(storage.surface_meters[1], contribute and 0.5 or nil)
   end
+end
+
+local function inspection_values(entity)
+  printed = {}
+  game.players[1].selected = entity
+  notifications.show_entity_quality_info(game.players[1], core.get_entity_info)
+  local values = {}
+  for _, message in ipairs(printed) do values[message[1]] = message[2] end
+  return values
+end
+
+function tests.turret_inspection()
+  for _, behavior in ipairs({"factory-activity", "damage"}) do
+    reset()
+    storage.config.settings_data.turret_upgrade_behavior = behavior
+    core.initialize()
+    storage.surface_meters[1] = 5
+    local turret = track(host("ammo-turret", "normal"))
+    local inserter = track(host("inserter", "normal"))
+    storage.surface_meters[1] = 5.75
+    turret.entity.damage_dealt = 18000
+    local values = inspection_values(turret.entity)
+    equal(values["quality-control.credits-available"], behavior == "factory-activity" and "0.75" or nil)
+    equal(values["quality-control.credits-earned"], behavior == "damage" and "0.50" or nil)
+    equal(values["quality-control.machine-credit-rate"], nil)
+    equal(inspection_values(inserter.entity)["quality-control.credits-available"], "0.75")
+    -- Inspection doesn't spend the progress it displays.
+    core.batch_process_entities()
+    equal(turret.chance_to_change, behavior == "damage" and 1.5 or 1.75)
+    equal(inserter.chance_to_change, 1.75)
+  end
+end
+
+-- Load the shipped settings and capture the same callbacks Factorio calls when
+-- opening a save after a mod update or a change to startup settings.
+local function configuration_fixture()
+  reset()
+  settings.startup, settings.global = {}, {}
+  local definitions = {}
+  data = {extend = function(_, entries)
+    for _, entry in ipairs(entries) do
+      definitions[entry.name] = entry
+      if entry.setting_type == "startup" then
+        settings.startup[entry.name] = {value = entry.default_value}
+      elseif entry.setting_type == "runtime-global" then
+        settings.global[entry.name] = {value = entry.default_value}
+      end
+    end
+  end}
+  dofile("settings.lua")
+
+  local callbacks = {}
+  defines.events = {}
+  commands = {add_command = function() end}
+  script = {
+    on_init = function() end,
+    on_load = function(handler) callbacks.load = handler end,
+    on_configuration_changed = function(handler) callbacks.rebuild = handler end,
+    on_event = function() end,
+    on_nth_tick = function() end,
+  }
+  dofile("control.lua")
+  game.surfaces = {}
+  return callbacks, definitions
+end
+
+function tests.configuration_rebuild()
+  local callbacks, definitions = configuration_fixture()
+  local behavior = definitions["turret-upgrade-behavior"]
+  local damage = definitions["turret-damage-per-manufacturing-hour"]
+  equal(behavior.setting_type, "startup")
+  equal(behavior.default_value, "factory-activity")
+  equal(table.concat(behavior.allowed_values, ","), "factory-activity,damage")
+  equal(damage.setting_type, "startup")
+  equal(damage.default_value, 36000)
+  equal(damage.min_value, 1)
+  equal(damage.max_value, 10000000)
+  equal(definitions["turrets-contribute-credits"], nil)
+  equal(definitions["secondary-progression-rate"], nil)
+
+  -- A modern save may have runtime limits but no migration flag. Its old
+  -- contributing turret and surface history must be discarded on rescan.
+  settings.global["upgrade-limit-turrets"].value = "rare"
+  settings.global["upgrade-limit-assembly-machines"].value = "common"
+  settings.global["upgrade-limit-inserters"].value = "custom-a"
+  settings.global["custom-upgrade-limit-a"].value = 12
+  settings.startup[damage.name].value = 50000
+  storage.config.settings_data.turret_upgrade_behavior = nil
+  storage.config.settings_data.turrets_contribute_credits = true
+  storage.surface_primary_counts[1], storage.surface_meters[1] = 2, 100
+  local turret = host("ammo-turret", "normal")
+  turret.damage_dealt = 100000
+  storage.quality_control_entities[turret.unit_number] = {is_primary = true, last_damage_hours = 2}
+  local machine = host("assembling-machine", "normal")
+  game.surfaces[1] = {
+    index = 1, name = "nauvis", valid = true, planet = {},
+    find_entities_filtered = function() return {machine, turret} end,
+  }
+  callbacks.load()
+  callbacks.rebuild()
+  equal(storage.config.settings_data.turret_upgrade_behavior, "factory-activity")
+  equal(storage.config.settings_data.turrets_contribute_credits, nil)
+  equal(storage.config.settings_data.turret_damage_per_manufacturing_hour, 50000)
+  equal(storage.config.upgrade_limit_levels["ammo-turret"], 3)
+  equal(storage.config.upgrade_limit_levels["assembling-machine"], 1)
+  equal(storage.config.upgrade_limit_levels.inserter, 12)
+  equal(storage.surface_primary_counts[1], 1)
+  local info = storage.quality_control_entities[turret.unit_number]
+  equal(info.last_seen_meter, 0)
+  equal(info.last_damage_hours, nil)
+  equal(info.chance_to_change, 3)
+
+  settings.startup[behavior.name].value = "damage"
+  callbacks.rebuild()
+  info = storage.quality_control_entities[turret.unit_number]
+  equal(info.last_seen_meter, nil)
+  equal(info.last_damage_hours, 2)
+  equal(storage.surface_primary_counts[1], 1)
+  equal(settings.global["upgrade-limit-turrets"].value, "rare")
+end
+
+function tests.legacy_upgrade_limits()
+  local callbacks = configuration_fixture()
+  storage.config.upgrade_limit_levels = nil
+  settings.startup["enable-turrets"].value = false
+  settings.startup["enable-radar"].value = true
+  settings.startup["radar-growth-level-limit"].value = 3
+  callbacks.rebuild()
+  equal(settings.global["upgrade-limit-turrets"].value, "common")
+  equal(settings.global["upgrade-limit-radar"].value, "rare")
+  equal(storage.config.is_tracked_type["ammo-turret"], nil)
+  equal(storage.config.is_tracked_type["assembling-machine"], true)
+  settings.global["upgrade-limit-turrets"].value = "epic"
+  callbacks.rebuild()
+  equal(storage.config.upgrade_limit_levels["ammo-turret"], 4)
 end
 
 function tests.replacement()

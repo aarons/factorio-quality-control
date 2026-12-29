@@ -19,7 +19,6 @@ local is_tracked_type = {}
 local can_attempt_quality_change = {}
 local upgrade_limit_levels = {}
 local quality_multipliers = {}
-local turrets_contribute_credits = nil
 local base_percentage_chance = nil
 local accumulation_percentage = nil
 local entity_list = {}
@@ -31,11 +30,9 @@ local turret_types = {
   ["fluid-turret"] = true, ["artillery-turret"] = true,
 }
 
--- A primary deposits credits into its surface meter unless it is an isolated
--- turret (Turrets Contribute Credits disabled). The meter's divisor counts only
--- depositing primaries, so isolated turrets never dilute secondary progression.
-local function feeds_surface_meter(is_primary, is_turret)
-  return is_primary and (not is_turret or turrets_contribute_credits)
+-- Only production machines contribute to the surface average and its divisor.
+function core.is_primary_type(entity_type)
+  return entity_type == "assembling-machine" or entity_type == "furnace" or entity_type == "rocket-silo"
 end
 
 function core.initialize()
@@ -47,7 +44,6 @@ function core.initialize()
   quality_multipliers = storage.quality_multipliers
   entity_list = storage.entity_list
   entity_list_index = storage.entity_list_index
-  turrets_contribute_credits = settings_data.turrets_contribute_credits
   base_percentage_chance = settings_data.base_percentage_chance
   accumulation_percentage = settings_data.accumulation_percentage
   module_upgrade_setting = settings_data.change_modules_with_entity
@@ -84,18 +80,14 @@ function core.get_entity_info(entity, previous_info)
     if previous_info then module_upgrades.transfer(previous_info, tracked_entities[id]) end
     return tracked_entities[id]
   end
-  local is_turret = turret_types[entity.type] or false
-  local is_primary = (entity.type == "assembling-machine" or entity.type == "furnace"
-    or entity.type == "rocket-silo" or is_turret)
+  local is_primary = core.is_primary_type(entity.type)
+  local uses_turret_damage = settings_data.turret_upgrade_behavior == "damage" and turret_types[entity.type]
 
-  -- Track entities that can change quality. Depositing primaries are always
-  -- tracked, even at max quality, so they keep feeding their surface's
-  -- progression meter. Isolated turrets don't feed the meter, so there is no
-  -- reason to keep tracking them once they can no longer upgrade themselves.
+  -- Keep production machines in the surface average even at max quality.
   local can_upgrade = can_upgrade_entity(entity)
   local module_inventory = independent_module_inventory(entity)
   local inherited_module_state = previous_info and previous_info.module_failure_bonuses
-  local should_track = can_upgrade or feeds_surface_meter(is_primary, is_turret) or module_inventory or inherited_module_state
+  local should_track = can_upgrade or is_primary or module_inventory or inherited_module_state
   if not should_track then
     return "at max quality"
   end
@@ -110,16 +102,14 @@ function core.get_entity_info(entity, previous_info)
   tracked_entities[id] = {
     entity = entity,
     is_primary = is_primary,
-    is_turret = is_turret,
+    uses_turret_damage = uses_turret_damage,
     surface_index = surface_index,
     chance_to_change = base_percentage_chance
   }
 
   if is_primary then
     storage.primary_entity_count = storage.primary_entity_count + 1
-    if feeds_surface_meter(is_primary, is_turret) then
-      storage.surface_primary_counts[surface_index] = (storage.surface_primary_counts[surface_index] or 0) + 1
-    end
+    storage.surface_primary_counts[surface_index] = (storage.surface_primary_counts[surface_index] or 0) + 1
   else
     storage.secondary_entity_count = storage.secondary_entity_count + 1
   end
@@ -133,13 +123,10 @@ function core.get_entity_info(entity, previous_info)
   end
   if previous_info then module_upgrades.transfer(previous_info, tracked_entities[id]) end
 
-  if not is_primary then
-    -- Bookmark the surface meter at its current value so the entity only earns
-    -- credits generated after tracking begins, never the meter's history
-    tracked_entities[id].last_seen_meter = storage.surface_meters[surface_index] or 0
-  elseif is_turret then
-    -- Existing turret damage can pre-charge the failure bonus once on
-    -- registration, but never pays past damage into the surface meter.
+  if is_primary then
+    tracked_entities[id].last_checked_tick = game.tick
+  elseif uses_turret_damage then
+    -- Past damage can pre-charge the failure bonus but never grants a new roll.
     local current_hours = progression.turret_hours(entity)
     tracked_entities[id].last_damage_hours = current_hours
     local hours_needed = quality_multipliers[entity.quality.level]
@@ -149,8 +136,8 @@ function core.get_entity_info(entity, previous_info)
       tracked_entities[id].chance_to_change = tracked_entities[id].chance_to_change + chance_increase
     end
   else
-    -- New builds, replacements and rescans start at the current game tick.
-    tracked_entities[id].last_checked_tick = game.tick
+    -- Start at the current meter so new entities never claim past production.
+    tracked_entities[id].last_seen_meter = storage.surface_meters[surface_index] or 0
   end
   return tracked_entities[id]
 end
@@ -177,11 +164,9 @@ function core.remove_entity_info(id)
       storage.primary_entity_count = math.max(0, storage.primary_entity_count - 1)
       -- The stored surface_index is used because the entity itself may already be
       -- invalid here; the count entry may be gone if the surface was deleted
-      if feeds_surface_meter(entity_info.is_primary, entity_info.is_turret) then
-        local surface_count = storage.surface_primary_counts[entity_info.surface_index]
-        if surface_count then
-          storage.surface_primary_counts[entity_info.surface_index] = math.max(0, surface_count - 1)
-        end
+      local surface_count = storage.surface_primary_counts[entity_info.surface_index]
+      if surface_count then
+        storage.surface_primary_counts[entity_info.surface_index] = math.max(0, surface_count - 1)
       end
     else
       storage.secondary_entity_count = math.max(0, storage.secondary_entity_count - 1)
@@ -394,14 +379,14 @@ end
 -- Re-attaches an entity that a script moved to another surface. True clones
 -- register separately with fresh state; moves rebase the existing bookmarks.
 local function rehome_moved_entity(entity_info, surface_index)
-  if feeds_surface_meter(entity_info.is_primary, entity_info.is_turret) then
+  if entity_info.is_primary then
     local old_count = storage.surface_primary_counts[entity_info.surface_index]
     if old_count then
       storage.surface_primary_counts[entity_info.surface_index] = math.max(0, old_count - 1)
     end
     storage.surface_primary_counts[surface_index] = (storage.surface_primary_counts[surface_index] or 0) + 1
-    if not entity_info.is_turret then entity_info.last_checked_tick = game.tick end
-  elseif not entity_info.is_primary then
+    entity_info.last_checked_tick = game.tick
+  elseif not entity_info.uses_turret_damage then
     entity_info.last_seen_meter = storage.surface_meters[surface_index] or 0
   end
   entity_info.surface_index = surface_index
@@ -411,19 +396,14 @@ end
 local function process_primary_entity(entity_info, tick)
   local entity = entity_info.entity
   local hours_needed = quality_multipliers[entity.quality.level]
-  local credits_earned = progression.sample_hours(entity_info, tick) / hours_needed
+  local credits_earned = progression.sample_machine_hours(entity_info, tick) / hours_needed
   if credits_earned <= 0 then return 0 end
 
-  -- The surface meter tracks the total credits the average depositing primary
-  -- on the surface has earned, so each one deposits its own share of that
-  -- average. Isolated turrets keep their credits for their own upgrade attempts
-  -- instead of feeding the meter that secondary entities read.
-  if feeds_surface_meter(entity_info.is_primary, entity_info.is_turret) then
-    local surface_index = entity_info.surface_index
-    local primary_count = math.max(storage.surface_primary_counts[surface_index] or 1, 1)
-    storage.surface_meters[surface_index] = (storage.surface_meters[surface_index] or 0)
-      + credits_earned / primary_count
-  end
+  -- Each machine contributes its share of the surface average.
+  local surface_index = entity_info.surface_index
+  local primary_count = math.max(storage.surface_primary_counts[surface_index] or 1, 1)
+  storage.surface_meters[surface_index] = (storage.surface_meters[surface_index] or 0)
+    + credits_earned / primary_count
 
   return credits_earned
 end
@@ -433,8 +413,7 @@ local function process_secondary_entity(entity_info)
   -- the average primary earned since this entity's last reading. Visiting more or
   -- less often changes when credits arrive, never how many.
   local meter = storage.surface_meters[entity_info.surface_index] or 0
-  local rate_multiplier = settings.global["secondary-progression-rate"].value / 100
-  local credits_earned = (meter - entity_info.last_seen_meter) * rate_multiplier
+  local credits_earned = meter - entity_info.last_seen_meter
   entity_info.last_seen_meter = meter
 
   return credits_earned
@@ -494,9 +473,7 @@ function core.batch_process_entities()
     local inventory = independent_module_inventory(entity)
     local has_module_state = module_upgrade_setting == "independent"
       and can_attempt_quality_change[entity.type] and entity_info.module_failure_bonuses ~= nil
-    local should_stay_tracked = can_still_upgrade
-      or feeds_surface_meter(entity_info.is_primary, entity_info.is_turret)
-      or inventory or has_module_state
+    local should_stay_tracked = can_still_upgrade or entity_info.is_primary or inventory or has_module_state
     if not should_stay_tracked then
       core.remove_entity_info(unit_number)
       goto continue
@@ -506,9 +483,11 @@ function core.batch_process_entities()
     local credits_earned = 0
     if suspended then
       -- A cancelled order must not turn time spent suspended into active work.
-      if entity_info.is_primary and not entity_info.is_turret then entity_info.last_checked_tick = tick end
+      if entity_info.is_primary then entity_info.last_checked_tick = tick end
     elseif entity_info.is_primary then
       credits_earned = process_primary_entity(entity_info, tick)
+    elseif entity_info.uses_turret_damage then
+      credits_earned = progression.sample_turret_hours(entity_info) / quality_multipliers[entity.quality.level]
     else
       credits_earned = process_secondary_entity(entity_info)
     end
