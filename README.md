@@ -1,10 +1,12 @@
 # Quality Control - Factorio Mod
 
-A Factorio mod that adds a chance for machines to upgrade in quality as they work. The harder they work, the more opportunities they get to change quality levels.
+A Factorio mod that adds a chance for machines to upgrade in quality as they work.
 
 ## How It Works
 
-Quality Control periodically checks which machines are working. By default, an assembler making gears and one making science packs earn upgrade credits at the same rate while working. Each credit gives a base 3% chance to upgrade, and even a fraction of a credit gives a chance.
+Quality Control periodically checks which machines are working. By default, an assembler making gears has the same chance to upgrade as one making science packs. Both start at 3% per hour.
+
+Machines can upgrade on any check. If a machine runs for an hour without an upgrade, its chance goes up to 3.6% per hour. After another hour it's 4.2%, and so on.
 
 ## Key Features
 
@@ -13,18 +15,18 @@ Quality Control periodically checks which machines are working. By default, an a
 The mod tracks two categories of entities with different quality management approaches:
 
 **Primary Entities** (control.lua):
-- Assembling machines, furnaces and rocket silos earn credits from sampled working time.
-- Turrets earn credits from damage dealt. They contribute to surface progression only if enabled in startup settings.
+- Assembling machines, furnaces and rocket silos progress while they're working.
+- Turrets progress by dealing damage. By default, 36,000 damage counts as one hour. In startup settings you can let turrets help the rest of the factory upgrade too.
 
 **Secondary Entities** (control.lua):
-- Entities that don't have a way to measure amount of work completed
+- Entities whose work the mod can't measure directly
 - Infrastructure: mining drills, labs, inserters, pumps, radar, roboports
 - Power: electric poles, solar panels, accumulators, generators, reactors
 - Defense: walls, gates
 - Logic: combinators, display panels, beacons, speakers
 - Space Age: lightning rods, asteroid collectors, thrusters
 
-Secondary entities advance via a per-surface progression meter: each surface keeps a running total of the upgrade credits the average primary entity there has earned, and every secondary entity earns whatever the meter added since its last visit. This keeps infrastructure upgrading at the same pace as the production machines around it, no matter how many secondary entities exist. See the Technical Details section below for how the meter works.
+Secondary entities keep pace with the average production machine on their surface. Building another thousand inserters won't slow down the ones you already have. See the Technical Details section below for how this works.
 
 ### Optional infrastructure upgrades
 
@@ -45,13 +47,15 @@ Enabling belts or pipes can add many entities to the processing queue. In a smal
 
 ### Working time and crafting speed
 
-Each machine starts its clock when tracking begins. On each visit the mod checks Factorio's **Working** status. A working machine earns credit for the game ticks since its previous visit. An idle machine earns zero, and both start a new interval. Recipe changes, finished products and productivity bonuses have no direct effect.
+Each machine starts its clock when tracking begins. On each visit the mod checks Factorio's **Working** status. If the machine is working, the time since the last check counts toward an upgrade. If it's idle, that time doesn't count. Recipe changes, finished products and productivity bonuses have no direct effect.
+
+By default, an hour in the game counts as an hour of progress. Set the **Upgrade Time Multiplier** to 2 to make upgrades take twice as long, or 0.5 to cut the time in half.
 
 ```
-Credits = (Elapsed ticks / 216,000) × Speed multiplier / Work hours per credit
+Progress (hours) = (Elapsed ticks / 216,000) × Crafting speed multiplier / Upgrade time multiplier
 ```
 
-Choose **Mod settings → Startup → Crafting Speed Scaling** to change the multiplier. This replaces the old checkbox. The new setting starts at **None** even if you previously enabled the checkbox.
+Choose **Mod settings → Startup → Crafting Speed Scaling** to change the crafting speed multiplier. This replaces the old checkbox. The new setting starts at **None** even if you previously enabled the checkbox.
 
 | Setting | Speed 1 | Speed 4 | Speed 64 |
 | --- | ---: | ---: | ---: |
@@ -62,51 +66,42 @@ Choose **Mod settings → Startup → Crafting Speed Scaling** to change the mul
 
 The multiplier has no cap. With scaling enabled, crafting speeds below 1 slow progression. The same multiplier affects the machine's contribution to the surface meter.
 
-Checks sample the current status and speed for the whole interval. This can miss short bursts of activity or give a brief burst credit for an entire interval. More frequent checks give a finer estimate. An existing machine starts fresh when tracking is rebuilt, with no bonus for products made before the scan.
+Checks use the current status and speed for the whole interval. A short burst of activity can count for the entire interval or be missed altogether. More frequent checks give a finer estimate. An existing machine starts fresh when tracking is rebuilt, with no bonus for products made before the scan.
 
 All surfaces share one processing queue. After each full pass, the mod adds a random 0–3 game ticks to the usual wait before the next batch. This helps checks land at different points in a repeating work cycle, even in a factory that never changes. The extra ticks count toward elapsed time.
 
-### Chance-Based Changes
+### Upgrade Chance per Hour
 
-Each eligible machine gets one roll per visit with positive credits. The chance is its current percentage multiplied by the credits earned on that visit. For example, at 3% per credit and one work hour per credit, a 15-minute interval gives a working speed-4 assembler a 0.75% chance with **None** or 1.5% with **Square root**.
+On each check, a working machine gets one roll. The chance to upgrade depends on how much time has passed since the last check.
 
-A roll at 100% or higher always succeeds. Changing the interval preserves total credits for steady work at a constant speed. One large roll and several smaller rolls can still have different overall odds, especially at high rates.
+For example, at 3% per hour, a check after 15 minutes gives an assembler a 0.75% chance to upgrade. At crafting speed 4 with **Square root** scaling, the same 15 minutes count as half an hour, giving it a 1.5% chance.
 
-### Chance Accumulation
+A roll at 100% or higher always succeeds. For a machine running steadily, changing how often it's checked leaves total progress unchanged. One large roll and several smaller rolls can still have different overall odds, especially at high rates.
 
-Optional system to ensure fairness over time (scripts/core.lua):
+### Chance Increase After Failed Attempts
 
-After each failed quality upgrade attempt, the chance increases by:
-```
-New Chance = Current Chance + (Base Chance × Accumulation Rate × Credits spent)
-```
-
-Accumulation rates:
-- **None (0%)**: Pure randomness, no accumulation
-- **Low (20%, default)** adds 20% of the base chance per failed credit
-- **Medium (50%)** adds 50% of the base chance per failed credit
-- **High (100%)** adds the full base chance per failed credit
-
-With 10% base chance, Medium accumulation and one credit per visit, the chances are
-- Attempt 1: 10% chance
-- Attempt 2: 15% chance (10% + 5%)
-- Attempt 3: 20% chance (15% + 5%)
-
-### Cost Scaling
-
-The optional cost increase raises the work hours per credit at higher qualities.
+The longer a machine runs without an upgrade, the better its chances get. Each failed roll increases the chance per hour in proportion to the time counted for that roll.
 
 ```
-Required Hours = Base Hours × (1 + Cost Scaling Factor)^Quality Level
+Increase = Base chance × Accumulation rate × Hours of progress since last check
 ```
 
-For a 50% cost increase and 10 base hours, the costs are
-- Normal → Uncommon: 10 hours
-- Uncommon → Rare: 15 hours (10 × 1.5)
-- Rare → Epic: 22.5 hours (10 × 1.5²)
-- Epic → Legendary: 33.75 hours (10 × 1.5³)
+- **None (0%)** keeps the chance constant
+- **Low (20%, default)** adds 20% of the base chance per hour
+- **Medium (50%)** adds 50% of the base chance per hour
+- **High (100%)** adds the full base chance per hour
 
-This creates a natural progression curve where reaching legendary quality requires significant investment.
+With the default settings, the chance goes from 3% to 3.15% per hour after 15 minutes without an upgrade. A full hour brings it to 3.6%.
+
+### Time Increase per Quality Level
+
+You can slow down upgrades at higher qualities by increasing the time multiplier at each level. The default of 0% keeps it the same at all levels.
+
+```
+Upgrade time multiplier = Base multiplier × (1 + Time increase)^Quality level
+```
+
+With a 50% increase, the default multiplier of 1 becomes 1.5 at uncommon and 2.25 at rare.
 
 ### Module Upgrading (Optional)
 
@@ -132,7 +127,7 @@ The `change-modules-with-entity` setting has four options:
 - Secondary Progression Rate controls module progression too; zero pauses it.
 - The batch budget counts the machine and every current module slot, including empty or capped slots. Each machine and all its slots finish together, so the final group can exceed the budget.
 - When Quality Control upgrades a machine, bonuses survive by slot index. Only current inventory slots are processed or shown by inspection; bonuses for lost slots remain dormant and resume if those slots return. Newly gained indices start at zero.
-- Ordinary machine replacements (including upgrade planners), configuration rebuilds, and the reset command may reset bonuses. Save/load preserves them. Suspended machines retain bonuses but discard surface credits observed while marked for upgrade or deconstruction.
+- Ordinary machine replacements (including upgrade planners), configuration rebuilds, and the reset command may reset bonuses. Save/load preserves them. Module slots keep their bonuses but skip any progress recorded while the machine is marked for upgrade or deconstruction.
 
 ### In-Game Notifications
 
@@ -183,9 +178,12 @@ occur; tracking and summary totals currently cover the player force only.
 **Hotkey Inspection** (Ctrl+Shift+Q) (scripts/core.lua):
 Select any tracked entity and press the hotkey to see:
 - Current quality level and entity name
-- Current chance per credit, including any failure bonus
-- Current credits per game hour for assemblers, furnaces and rocket silos, including those at their upgrade limit
-- Credits waiting on the surface meter for eligible secondary entities
+- Upgrade chance per hour, including any increase from failed attempts
+- Time counted toward that increase
+- Current upgrade speed for assemblers, furnaces and rocket silos, including those at their upgrade limit
+- Progress since the last check for eligible secondary entities
+
+Progress is shown in hours. At 2× speed, a machine makes half an hour of progress in 15 minutes.
 
 **Console Command** (control.lua):
 ```
@@ -200,14 +198,12 @@ The mod also automatically reinitializes if it detects corruption in the trackin
 
 ## Mod Settings
 
-All settings are configurable at game startup:
-
-- **Work Hours per Upgrade Credit** sets the base hours per credit (0.001–1000 hours)
+- **Upgrade Time Multiplier** sets how much time the upgrade chance covers (0.001–1000 hours)
+- **Upgrade Chance per Hour** sets the starting chance (0.0001%–100%)
 - **Crafting Speed Scaling** chooses None, Cube root, Square root or Linear
-- **Percentage Chance of Change** sets the base chance per credit (0.0001%–100%)
-- **Cost Increases per Quality Level**: Compounds the hour requirement at higher quality levels
-- **Chance Accumulation Rate**: How much the chance increases after failed attempts (None/Low/Medium/High)
-- **Secondary Progression Rate**: Percentage of the average primary entity's pace that secondary entities receive; changeable mid-game (0% - 100,000%)
+- **Time Increase per Quality Level** slows down upgrades at higher qualities
+- **Chance Increase After Failed Attempts** sets how quickly the chance goes up (None/Low/Medium/High)
+- **Secondary Progression Rate** sets the pace of infrastructure upgrades relative to production machines on the same surface (0%–100,000%, changeable mid-game)
 - **Batch settings** control the number of entities processed and the ticks between batches
 - **Alert Settings**: Toggle console messages and/or map pings for quality changes
 
@@ -234,18 +230,20 @@ This may be interesting to only a few, but here is how the upgrade system works.
 
 The mod tracks two types of entities: primary entities (assemblers, furnaces, rocket silos, turrets) that have a way to measure their work, and secondary entities (like inserters, power poles, etc.) that don't. The goal is to keep secondary entities upgrading at about the same rate as the machines around them, so that if all assemblers work their way up to legendary then other entities will also achieve legendary at about the same time.
 
-Each surface has a cumulative progression meter that records the total upgrade credits the *average* primary entity on that surface has earned, ever. When a primary entity is processed, its newly earned credits divided by the surface's primary count are added to the meter. Each secondary entity remembers the meter reading from its last visit, and it works like an electricity meter: the entity earns the difference between the current reading and its last one, then updates its bookmark. Reading the meter more or less often never changes the total earned.
+Each surface has a meter that tracks the progress of the *average* primary entity there. Each time the mod checks a primary entity, it divides that entity's progress since the last check by the number of contributing primary entities and adds the result to the meter. Turrets only count if **Turrets Contribute to Other Factory Upgrades** is enabled.
 
-If four assemblers each earn 0.20 credits over an hour, each contributes 0.05 to the average. The surface meter rises from 5.00 to 5.20. An inserter visited once that hour receives 0.20 credits. An inserter visited four times receives the same total, whether the surface has ten inserters or ten thousand.
+It works like an electricity meter. Each secondary entity remembers its last reading and uses the difference the next time it's checked.
+
+Say you have four assemblers and only one runs for an hour. The meter advances by a quarter of an hour, so each inserter makes 15 minutes of progress. An inserter checked once that hour makes just as much progress as one checked four times, whether you have ten inserters or ten thousand.
 
 A few consequences of this design:
 
-- Primary entities at max quality keep earning and depositing credits, so late-game infrastructure keeps progressing.
+- Primary entities at max quality keep contributing to the meter, so late-game infrastructure keeps progressing.
 - Mostly-idle primary entities lower the surface average, slowing secondary progression - a busy factory advances its infrastructure faster than a stalled one.
 - A surface with no primary entities has a frozen meter, so its secondary entities never advance: nothing is manufacturing there, so nothing improves there.
-- A secondary entity placed (or first tracked) later starts its bookmark at the current meter reading, so it earns credits only from that point forward - adding the mod to a mature save doesn't trigger a burst of upgrades.
+- A new secondary entity starts at the current meter reading. Adding the mod to a mature save doesn't trigger a burst of upgrades.
 
-The Secondary Progression Rate runtime setting scales how much of the meter delta secondary entities receive: 100% (the default) matches the average primary entity's pace, 0% halts secondary progression, and higher values accelerate infrastructure past parity.
+You can change **Secondary Progression Rate** mid-game. At 100% (the default), secondary entities keep pace with the average primary entity. Set it to 0% to pause their progress or 200% to double their speed.
 
 
 ## Developer Workflow

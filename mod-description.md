@@ -1,6 +1,6 @@
 This mod adds a chance for machines to upgrade in quality as they work.
 
-Quality Control checks which machines are working and awards upgrade credits based on elapsed game time. By default, an assembler making iron gears for an hour earns the same credits as one making science packs for an hour.
+Quality Control periodically checks which machines are working. By default, an assembler making iron gears has the same chance per hour as one making science packs.
 
 The mod is highly configurable and comes with sensible defaults.
 
@@ -20,20 +20,20 @@ Nearly all entity types are supported:
 ---
 Almost all settings can be enabled/disabled or min/maxed to extreme levels. Here are the main concepts:
 
-**Work hours per upgrade credit**
-By default a working machine earns one credit per game hour. You can set the time per credit anywhere from 3.6 seconds to 1000 hours. Each check uses the machine's current status for the interval since the previous check, so short bursts can be missed or overcounted.
+**Upgrade chance per hour**
+Machines can upgrade on any check. By default, the chance starts at 3% per hour and goes up a little with each failed attempt. After an hour without an upgrade it's 3.6%. After two hours it's 4.2%, and so on.
 
-**Upgrade chance**
-The default chance starts at 3% per credit. A quarter of a credit gives a quarter of the current chance. By default each full credit spent on failed rolls adds 0.6 percentage points to the chance per credit.
+**Upgrade time multiplier**
+The upgrade chance normally covers one hour. You can change that to anywhere from 3.6 seconds to 1000 hours. Set this to 2 to make upgrades take twice as long, or 0.5 to cut the time in half.
 
-**Difficulty scaling**
-Higher quality levels can optionally require more work, if you want to slow down progression at the top end.
+**Time increase per quality level**
+You can make upgrades take longer at higher quality levels if you want to slow down progression at the top end.
 
 **Module upgrades**
 Should modules in an entity be able to upgrade? By default it's off, but there are several options for controlling how these behave.
 
-**Crafting Speed Scaling**
-Choose how crafting speed affects assemblers, furnaces and rocket silos in startup settings. At crafting speed 64, None (default) earns the usual rate, Cube root earns 4×, Square root earns 8× and Linear earns 64×. Scaling has no upper limit. Productivity has no direct effect.
+**Crafting speed scaling**
+Should faster assemblers, furnaces and rocket silos upgrade more quickly? By default this is off. At crafting speed 64, Cube root speeds up upgrades by 4×, Square root by 8× and Linear by 64×.
 
 ## Copy Paste Helper
 ---
